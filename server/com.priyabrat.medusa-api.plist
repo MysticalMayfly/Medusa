@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Starts the Medusa API when you log in to the Mac and restarts it if it stops. It runs only while the Mac is awake.
+     Install: docs/self-hosting.md step 5. REPLACE_PROJECT is the Medusa project folder. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.priyabrat.medusa-api</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>REPLACE_PROJECT/server/medusa_api.py</string>
+    <string>serve</string>
+  </array>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/medusa-api.log</string>
+  <key>StandardErrorPath</key><string>/tmp/medusa-api.log</string>
+</dict>
+</plist>

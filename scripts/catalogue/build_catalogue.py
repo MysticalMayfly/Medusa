@@ -7,7 +7,8 @@ The catalogue master is ~/Desktop/Medusa/Medusa.db. Catalogue changes are staged
     python3 scripts/catalogue/build_catalogue.py seed      # the master's titles = exactly the titles in ~/Desktop/Films
                                                           #   (films.csv, tv_shows.csv); titles not in them are removed
     python3 scripts/catalogue/build_catalogue.py build     # fill title_data in the master: TMDB (fresh), the Mac app, IMDb
-    python3 scripts/catalogue/build_catalogue.py publish   # stage the catalogue in the mirror, then sync it
+    python3 scripts/catalogue/build_catalogue.py publish   # publish to the Mac server (server/medusa_api.py) once it is
+                                                          #   set up; before that: stage in the mirror, then sync Supabase
     python3 scripts/catalogue/build_catalogue.py sync      # refresh the mirror; never push old master profiles
     python3 scripts/catalogue/build_catalogue.py upkeep    # seed + build + publish
 
@@ -398,8 +399,25 @@ def supabase_env():
     return env
 
 
+API_ENV = os.path.expanduser(os.environ.get('MEDUSA_API_ENV', '~/Library/Application Support/Medusa/medusa-api.env'))
+
+
+def publish_local():
+    """Publish the master catalogue straight into the Mac server's database (server/medusa_api.py). Profiles untouched."""
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'server'))
+    import medusa_api
+    db = medusa_api.connect()
+    try:
+        count = medusa_api.publish_catalogue(db, catalogue())
+    finally:
+        db.close()
+    print('catalogue: %d titles published to the Mac server (%s)' % (count, medusa_api.DB_FILE))
+
+
 def publish():
-    """Stage the master catalogue in the desktop mirror, then send its pending changes to Supabase."""
+    """Publish the catalogue: to the Mac server once it is set up, otherwise (the old way) through the Supabase mirror."""
+    if os.path.isfile(API_ENV):
+        return publish_local()
     import supabase_mirror
     if not os.path.isfile(MASTER) or not os.path.isfile(MIRROR):
         raise FileNotFoundError('Medusa.db or supabase.db is missing; nothing was published')
