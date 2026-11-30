@@ -1,0 +1,4 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Local Firebase emulators use HTTP; release builds do not enable this. -->
+    <application android:usesCleartextTraffic="true" />
+</manifest>

@@ -1,0 +1,133 @@
+import sqlite3
+import subprocess
+import sys
+import unittest
+
+from firebase_publisher import FirestoreRemote, publish
+
+
+class Remote:
+    def __init__(self):
+        self.titles = {}
+        self.versions = []
+        self.publishing = []
+        self.fail_title = None
+
+    def begin_catalogue(self, revision):
+        self.publishing.append(revision)
+
+    def write_title(self, key, value):
+        if key == self.fail_title:
+            raise OSError('offline')
+        self.titles[key] = value
+
+    def commit_catalogue(self, revision):
+        self.versions.append(revision)
+
+
+class PublisherTest(unittest.TestCase):
+    def setUp(self):
+        self.db = sqlite3.connect(':memory:')
+        self.addCleanup(self.db.close)
+        self.remote = Remote()
+
+    def test_initial_then_unchanged_needs_no_writes(self):
+        records = {'MD1': {'title': 'A'}}
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-01', limit=10))
+        self.assertEqual(self.remote.titles['MD1']['revision'], 1)
+        self.assertEqual(self.remote.versions, [1])
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-01', limit=10))
+        self.assertEqual(self.remote.versions, [1])
+
+    def test_retry_does_not_advance_version_before_all_writes(self):
+        records = {'MD1': {'title': 'A'}, 'MD2': {'title': 'B'}}
+        self.remote.fail_title = 'MD2'
+        with self.assertRaises(OSError):
+            publish(self.db, self.remote, records, '2026-01-01', limit=10)
+        self.assertEqual(self.remote.publishing, [1])
+        self.assertEqual(self.remote.versions, [])
+        self.remote.fail_title = None
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-01', limit=10))
+        self.assertEqual(self.remote.versions, [1])
+        self.assertEqual(self.remote.titles['MD2']['revision'], 1)
+
+    def test_failed_revision_commit_is_retried(self):
+        records = {'MD1': {'title': 'A'}}
+        def fail(_): raise OSError('offline')
+        original = self.remote.commit_catalogue
+        self.remote.commit_catalogue = fail
+        with self.assertRaises(OSError):
+            publish(self.db, self.remote, records, '2026-01-01', limit=10)
+        self.remote.commit_catalogue = original
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-01', limit=10))
+        self.assertEqual(self.remote.versions, [1])
+
+    def test_cap_defers_remaining_work_and_empty_snapshot_is_rejected(self):
+        records = {'MD1': {'title': 'A'}, 'MD2': {'title': 'B'}}
+        self.assertFalse(publish(self.db, self.remote, records, '2026-01-01', limit=1))
+        self.assertEqual(self.remote.versions, [])
+        with self.assertRaises(ValueError):
+            publish(self.db, self.remote, {}, '2026-01-02', limit=10)
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-02', limit=10))
+        self.assertEqual(self.remote.versions, [1])
+
+    def test_one_write_per_day_eventually_publishes(self):
+        records = {'MD1': {'title': 'A'}}
+        self.assertFalse(publish(self.db, self.remote, records, '2026-01-01', limit=1))
+        self.assertFalse(publish(self.db, self.remote, records, '2026-01-02', limit=1))
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-03', limit=1))
+        self.assertEqual(self.remote.publishing, [1])
+        self.assertEqual(self.remote.versions, [1])
+
+    def test_removed_title_gets_a_tombstone(self):
+        self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A'}, 'MD2': {'title': 'B'}}, '2026-01-01', limit=10))
+        self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A'}}, '2026-01-01', limit=10))
+        self.assertEqual(self.remote.titles['MD2'], {'medusa_id': 'MD2', 'deleted': True, 'revision': 2})
+
+    def test_firestore_adapter_uses_separate_catalogue_and_revision_documents(self):
+        class Document:
+            def __init__(self, path, output): self.path, self.output = path, output
+            def set(self, value): self.output[self.path] = value
+        class Collection:
+            def __init__(self, path, output): self.path, self.output = path, output
+            def document(self, key): return Document((self.path, key), self.output)
+        class Firestore:
+            def __init__(self): self.output = {}
+            def collection(self, name): return Collection(name, self.output)
+        store = Firestore()
+        remote = FirestoreRemote(store)
+        remote.begin_catalogue(1)
+        self.assertEqual(store.output[('meta', 'catalogue')], {'schema_version': 1, 'revision': 0, 'publishing': True})
+        remote.write_title('MD1', {'revision': 1})
+        remote.commit_catalogue(1)
+        self.assertEqual(store.output[('catalogue', 'MD1')], {'revision': 1})
+        self.assertEqual(store.output[('meta', 'catalogue')]['revision'], 1)
+        self.assertFalse(store.output[('meta', 'catalogue')]['publishing'])
+
+    def test_cli_does_not_connect_or_create_state_by_default(self):
+        import tempfile
+        from pathlib import Path
+        with tempfile.TemporaryDirectory() as folder:
+            state = Path(folder) / 'state.db'
+            catalogue = Path(folder) / 'catalogue.db'
+            with sqlite3.connect(catalogue) as db:
+                for table in ('titles', 'shows'):
+                    db.execute(f'CREATE TABLE {table} (medusa_id TEXT, title TEXT)')
+                for table in ('offers', 'posters', 'backdrops', 'trailers'):
+                    db.execute(f'CREATE TABLE {table} (medusa_id TEXT)')
+                db.execute('CREATE TABLE platforms (platform_id TEXT, platform_name TEXT)')
+                db.execute('CREATE TABLE franchises (franchise_id TEXT, name TEXT)')
+                db.execute("INSERT INTO titles VALUES ('MD000001', 'Example')")
+            result = subprocess.run([sys.executable, 'firebase_publisher.py', '--db', str(catalogue), '--state', str(state)],
+                                    capture_output=True, text=True, check=True)
+            self.assertIn('Dry run', result.stdout)
+            self.assertFalse(state.exists())
+
+    def test_cli_rejects_daily_write_limit_over_safety_ceiling(self):
+        result = subprocess.run([sys.executable, 'firebase_publisher.py', '--max-writes', '5001'],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+
+
+if __name__ == '__main__':
+    unittest.main()

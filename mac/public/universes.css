@@ -1,0 +1,100 @@
+/* Universes: franchise launcher tiles and per-universe timelines. App tokens from app.css; --u is the universe colour. */
+.uv-head { display: flex; flex-direction: column; gap: 8px; }
+.uv-head h1 { font-size: clamp(32px, 4.4vw, 54px); line-height: 1; margin: 0; font-weight: 800; }
+.uv-head p { margin: 0; color: var(--muted); }
+.uv-group { display: flex; flex-direction: column; gap: 14px; }
+.uv-ghead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 14px; }
+.uv-ghead h2 { margin: 0; font-size: 22px; font-weight: 700; }
+.uv-n { font-size: 12px; color: var(--faint); font-weight: 400; }
+.uv-gsub { font-size: 13px; color: var(--muted); }
+
+/* tiles */
+.uv-wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+.uv-tile { position: relative; display: flex; flex-direction: column; text-decoration: none; color: var(--fg); border-radius: 22px; overflow: hidden;
+  border: 1px solid var(--line); background: linear-gradient(160deg, color-mix(in srgb, var(--u) 22%, var(--surface)) 0%, var(--surface) 62%);
+  transition: transform .3s cubic-bezier(.2,.8,.2,1), border-color .2s, box-shadow .3s; }
+.uv-tile:hover, .uv-tile:focus-visible { transform: translateY(-4px); border-color: color-mix(in srgb, var(--u) 60%, var(--line)); box-shadow: 0 18px 40px var(--shadow); outline: none; }
+.uv-fan { position: relative; height: 150px; display: block; overflow: hidden; }
+.uv-fp { position: absolute; bottom: -22px; left: calc(18px + var(--j) * 46px); width: 92px; aspect-ratio: 2 / 3; border-radius: 10px; overflow: hidden;
+  transform: rotate(calc((var(--j) - 2) * 4deg)); box-shadow: 0 10px 24px rgba(0,0,0,.45); transition: transform .35s cubic-bezier(.2,.8,.2,1); z-index: calc(10 - var(--j)); }
+.uv-fp:first-child { z-index: 11; }
+.uv-tile:hover .uv-fp { transform: rotate(calc((var(--j) - 2) * 6deg)) translateY(-8px); }
+.uv-fimg, .uv-fp .ph { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; background: var(--raised); color: var(--faint); }
+.uv-fempty { position: absolute; inset: 24px 18px 0; border-radius: 12px 12px 0 0; border: 1px dashed var(--line-2); border-bottom: 0; }
+.uv-tbody { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px 18px; position: relative; z-index: 12; background: var(--surface); flex: 1; }
+.uv-name { font-size: 22px; font-weight: 800; line-height: 1.05; }
+.uv-bar, .uv-hbar { display: block; height: 6px; border-radius: 999px; background: var(--track); overflow: hidden; }
+.uv-bar i, .uv-hbar i { display: block; height: 100%; background: var(--u); transform-origin: left; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+.uv-stat { font-size: 13px; color: var(--muted); }
+.uv-stat b { color: var(--fg); }
+.uv-next { font-size: 12px; color: var(--faint); margin-top: auto; }
+.uv-quiet .uv-tile { opacity: .7; }
+.uv-quiet .uv-fan { height: 70px; }
+
+/* one universe */
+.uv-hero { position: relative; isolation: isolate; overflow: hidden; border-radius: 28px; border: 1px solid var(--line); min-height: 360px; padding: 26px 40px 36px;
+  display: flex; flex-direction: column; justify-content: space-between; gap: 24px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--u) 30%, var(--surface)), var(--surface)); }
+.uv-hart { position: absolute; inset: 0; z-index: -1; background-image: var(--bd, none); background-size: cover; background-position: center 25%; }
+.uv-hart::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, var(--bg) 0%, color-mix(in srgb, var(--bg) 75%, transparent) 45%, color-mix(in srgb, var(--bg) 15%, transparent) 100%), linear-gradient(0deg, var(--bg), transparent 55%); }
+.uv-back { font-size: 14px; color: var(--muted); text-decoration: none; align-self: flex-start; }
+.uv-back:hover { color: var(--fg); }
+.uv-hinfo { display: flex; flex-direction: column; gap: 12px; max-width: 620px; }
+.uv-hinfo h1 { margin: 0; font-size: clamp(44px, 7vw, 92px); line-height: .92; font-weight: 800; }
+.uv-hbar { height: 8px; max-width: 420px; }
+.uv-hstat { margin: 0; color: var(--muted); font-size: 14px; }
+.uv-hstat b { color: var(--fg); font-size: 16px; }
+.uv-nextcard { display: flex; flex-direction: column; gap: 6px; padding: 16px 18px; border-radius: 18px; max-width: 460px;
+  background: color-mix(in srgb, var(--surface) 82%, transparent); border: 1px solid var(--line-2); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.uv-nlabel { font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--u); font-weight: 700; }
+.uv-ntitle { font-size: 24px; font-weight: 800; line-height: 1.1; }
+.uv-nmeta { font-size: 13px; color: var(--muted); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.uv-nbtns { display: flex; gap: 8px; margin-top: 6px; }
+.uv-done { margin: 0; font-size: 16px; }
+.uv-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.uv-note { margin: -18px 0 0; font-size: 13px; color: var(--faint); }
+.uv-outh { font-size: 20px; margin: 4px 0 -14px; font-weight: 700; color: var(--muted); }
+
+/* timeline rows */
+.uv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; border-top: 1px solid var(--line); }
+.uv-row { display: grid; grid-template-columns: 40px 52px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 10px 6px; border-bottom: 1px solid var(--line); }
+.uv-row.next { background: color-mix(in srgb, var(--u, var(--fg)) 9%, transparent); border-radius: 12px; }
+.uv-row.soon { opacity: .5; }
+.uv-row.empty-row { display: block; color: var(--muted); padding: 22px 6px; }
+.uv-check { width: 30px; height: 30px; border-radius: 50%; border: 2px solid var(--line-hover); background: transparent; color: var(--inv); font-weight: 800; font-size: 15px;
+  display: grid; place-items: center; transition: background .2s, border-color .2s, transform .25s cubic-bezier(.2,.8,.2,1); }
+.uv-check:hover { border-color: var(--fg); }
+.uv-check[aria-pressed="true"] { background: var(--fg); border-color: var(--fg); }
+.uv-row.pop .uv-check { animation: uv-pop .4s cubic-bezier(.3,1.6,.5,1); }
+@keyframes uv-pop { from { transform: scale(.6); } to { transform: scale(1); } }
+.uv-when { font-size: 12px; color: var(--muted); text-align: center; }
+.uv-thumb { width: 52px; aspect-ratio: 2 / 3; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); padding: 0; background: var(--raised); }
+.uv-timg, .uv-thumb .ph { width: 100%; height: 100%; object-fit: cover; display: grid; place-items: center; color: var(--faint); }
+.uv-rtext { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.uv-rtitle { font-weight: 600; font-size: 15px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.uv-row.seen .uv-rtitle { color: var(--muted); }
+.uv-upnext { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; font-weight: 800; padding: 3px 7px; border-radius: 999px; background: var(--u, var(--fg)); color: #fff; }
+.uv-rmeta { font-size: 12px; color: var(--faint); }
+.uv-rsvc { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.uv-svc { font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 6px; background: var(--c); color: #0b0b10; white-space: nowrap; }
+
+@media (max-width: 700px) {
+  .uv-wall { grid-template-columns: 1fr 1fr; gap: 10px; }
+  .uv-fan { height: 110px; }
+  .uv-fp { width: 66px; left: calc(10px + var(--j) * 28px); }
+  .uv-tbody { padding: 12px; }
+  .uv-name { font-size: 17px; }
+  .uv-hero { padding: 20px 20px 26px; min-height: 320px; border-radius: 22px; }
+  .uv-row { grid-template-columns: 34px 44px minmax(0, 1fr); }
+  .uv-thumb { width: 44px; }
+  .uv-rsvc { grid-column: 3; justify-content: flex-start; }
+}
+@media (prefers-reduced-motion: reduce) { .uv-tile, .uv-fp, .uv-bar i, .uv-hbar i, .uv-check { transition: none; } .uv-row.pop .uv-check { animation: none; } }
+.pill-btn.uv-pill { text-decoration: none; }
+.pill-btn.uv-pill svg { color: #6E56CF; }
+.pill-btn.uv-pill.on { background: var(--fg); color: var(--bg); }
+.pill-btn.uv-pill.on svg { color: currentColor; }
+.uv-fold > summary { list-style: none; cursor: pointer; }
+.uv-fold > summary::-webkit-details-marker { display: none; }
+.uv-fold > summary .uv-ghead h2::after { content: " ›"; color: var(--muted); }
+.uv-fold[open] > summary .uv-ghead h2::after { content: " ⌄"; }

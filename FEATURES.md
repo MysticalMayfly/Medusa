@@ -7,6 +7,7 @@ Status: **Shipped** (in a published build) Â· **Kept** (wanted, not built yet) Â
 
 | Feature | Status | First build | Notes |
 |---|---|---|---|
+| Firebase catalogue and Google account sync | Shipped | b29 | Pipeline catalogue, Google profiles, offline cache and queued watched, interested and episode progress changes across Mac and TV. |
 | Home screen (brand, title, version card) | Dropped | b2 | Replaced by the stage 1 screens in b7. |
 | Self-updater: "Check for updates" button, sha256 check, PackageInstaller | Shipped | b2 | Check on launch + button. Loop confirmed in b3. Button on the Settings screen from b7. |
 | Stage 1 screens in Compose for TV, from the Mac app (header and tabs, Home, Movies, TV shows, Horror Standard, More, Universes and each universe, details panel, search, Settings) | Shipped | b7 | Empty template on placeholder data (`data/FakeMedusaRepository`). Published without the emulator update-loop test at Prince's request (2026-11-21). |

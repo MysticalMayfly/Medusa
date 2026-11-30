@@ -18,13 +18,13 @@ import androidx.compose.ui.window.Dialog
 import androidx.tv.material3.Text
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import com.priyabrat.medusa.data.library.TvGoogleSignIn
+import com.priyabrat.medusa.data.library.FirebaseTvPairing
 import com.priyabrat.medusa.ui.components.Pill
 import com.priyabrat.medusa.ui.theme.MedusaColors
 import com.priyabrat.medusa.ui.theme.MedusaType
 
 @Composable
-fun TvSignInDialog(challenge: TvGoogleSignIn.Challenge?, onCancel: () -> Unit) {
+fun TvSignInDialog(challenge: FirebaseTvPairing.Challenge?, onCancel: () -> Unit) {
     val cancelFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { cancelFocus.requestFocus() } }
     Dialog(onDismissRequest = onCancel) {

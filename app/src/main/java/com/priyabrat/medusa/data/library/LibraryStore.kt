@@ -1,6 +1,7 @@
 package com.priyabrat.medusa.data.library
 
 import android.content.Context
+import android.util.AtomicFile
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -10,76 +11,83 @@ import java.io.File
  * (changes.json: watched, Interested, episode progress, and which carousel picks were shown lately).
  * Both live in the app's private storage. The TV never writes back to the Mac.
  */
-class LibraryStore(context: Context) {
-    private val dir = context.filesDir
+class LibraryStore(context: Context, firebase: Boolean = false) {
+    // Pipeline IDs are unrelated to the legacy Supabase IDs, so their caches
+    // and profile changes must never share files.
+    private val dir = if (firebase) File(context.filesDir, "firebase-v1").apply { mkdirs() } else context.filesDir
     private val libraryFile = File(dir, "library.json")
     private val changesFile = File(dir, "changes.json")
     private val catalogueFile = File(dir, "catalogue.json")
 
     /** The cached central catalogue (Supabase view), or an empty library before the first download. */
-    fun loadCatalogue(): Library = runCatching { if (catalogueFile.exists()) Library.fromCatalogue(catalogueFile.readText()) else null }.getOrNull() ?: Library.EMPTY
+    fun loadCatalogue(): Library = runCatching { Library.fromCatalogue(readAtomic(catalogueFile)) }.getOrNull() ?: Library.EMPTY
 
     /** Saves a freshly downloaded catalogue (checked by parsing it first), replacing the cache in one step. */
     fun saveCatalogue(text: String): Library {
         val lib = Library.fromCatalogue(text)
-        val tmp = File(dir, "catalogue.json.tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(catalogueFile)) { catalogueFile.delete(); tmp.renameTo(catalogueFile) }
+        writeAtomic(catalogueFile, text)
         return lib
     }
 
-    fun loadLibrary(): Library = runCatching { if (libraryFile.exists()) Library.parse(libraryFile.readText()) else null }.getOrNull() ?: Library.EMPTY
+    fun loadLibrary(): Library = runCatching { Library.parse(readAtomic(libraryFile)) }.getOrNull() ?: Library.EMPTY
 
     /** Saves a newly imported library (checked by parsing it first), replacing the old copy in one step. */
     fun saveLibrary(text: String): Library {
         val lib = Library.parse(text)
-        val tmp = File(dir, "library.json.tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(libraryFile)) { libraryFile.delete(); tmp.renameTo(libraryFile) }
+        writeAtomic(libraryFile, text)
         return lib
     }
 
     private val profilesFile = File(dir, "profiles.json")
 
-    fun loadProfiles(): Profiles = runCatching { if (profilesFile.exists()) Profiles.fromJson(JSONObject(profilesFile.readText())) else null }.getOrNull() ?: Profiles.DEFAULT
+    fun loadProfiles(): Profiles = runCatching { Profiles.fromJson(JSONObject(readAtomic(profilesFile))) }.getOrNull() ?: Profiles.DEFAULT
 
     fun saveProfiles(p: Profiles) = writeAtomic(profilesFile, p.toJson().toString())
 
     /** One file per profile. The first profile also takes over the single changes.json from before profiles. */
     private fun changesFile(profile: String) = File(dir, "changes-$profile.json").let { f ->
-        if (!f.exists() && profile == "p1" && changesFile.exists()) changesFile else f
+        if (!existsAtomic(f) && profile == "p1" && existsAtomic(changesFile)) changesFile else f
     }
 
     fun loadChanges(profile: String): Changes = runCatching {
         val f = changesFile(profile)
-        if (f.exists()) Changes.fromJson(JSONObject(f.readText())) else null
+        Changes.fromJson(JSONObject(readAtomic(f)))
     }.getOrNull() ?: Changes()
 
     fun saveChanges(profile: String, c: Changes) = writeAtomic(File(dir, "changes-$profile.json"), c.toJson().toString())
 
-    fun deleteChanges(profile: String) { File(dir, "changes-$profile.json").delete() }
+    fun deleteChanges(profile: String) { AtomicFile(File(dir, "changes-$profile.json")).delete() }
 
     private val outboxFile = File(dir, "outbox.json")
     private val serverFile = File(dir, "profiles-server.json")
 
     /** Profile changes not yet sent to Supabase, oldest first. */
     fun loadOutbox(): List<ProfileEvent> = runCatching {
-        if (!outboxFile.exists()) return emptyList()
-        val a = JSONArray(outboxFile.readText())
+        val a = JSONArray(readAtomic(outboxFile))
         (0 until a.length()).map { ProfileEvent.fromJson(a.getJSONObject(it)) }
     }.getOrDefault(emptyList())
 
     fun saveOutbox(events: List<ProfileEvent>) = writeAtomic(outboxFile, JSONArray().also { a -> events.forEach { a.put(it.toJson()) } }.toString())
 
     /** The last profiles download from Supabase (the cache the TV starts from when offline). */
-    fun loadServerProfiles(): ServerProfiles? = runCatching { if (serverFile.exists()) ServerProfiles.parse(serverFile.readText()) else null }.getOrNull()
+    fun loadServerProfiles(): ServerProfiles? = runCatching { ServerProfiles.parse(readAtomic(serverFile)) }.getOrNull()
 
     fun saveServerProfiles(text: String) = writeAtomic(serverFile, text)
 
+    private fun existsAtomic(f: File) = f.exists() || File(f.path + ".bak").exists()
+
+    private fun readAtomic(f: File): String = AtomicFile(f).openRead().bufferedReader().use { it.readText() }
+
     private fun writeAtomic(f: File, text: String) {
-        val tmp = File(dir, f.name + ".tmp")
-        tmp.writeText(text)
-        if (!tmp.renameTo(f)) { f.delete(); tmp.renameTo(f) }
+        val file = AtomicFile(f)
+        val stream = file.startWrite()
+        try {
+            stream.write(text.toByteArray(Charsets.UTF_8))
+            file.finishWrite(stream)
+        } catch (e: Exception) {
+            file.failWrite(stream)
+            throw e
+        }
     }
 }
 

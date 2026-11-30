@@ -18,3 +18,7 @@ Android TV app by Priyabrat. It updates itself: the installed app reads `latest.
 - `scripts/release.sh`: prepares `dist/` (APK + `latest.json`) for a publish
 - `scripts/check_apk.py`: publish guard, must print PASS
 - `scripts/status.sh`: prints the current versions
+
+## Firebase sync
+
+See [Firebase architecture and setup](docs/firebase-architecture.md) for the Pipeline publisher, Mac client, Android TV client, offline behavior, security rules and free-tier limits. Private databases, watch history, credentials and signing keys are deliberately excluded from this repository.

@@ -8,6 +8,7 @@ If that build is then not published, remove its row.
 
 | Build | Version | Date | APK | Changes |
 |---|---|---|---|---|
+| b29 | 1.3 | 2026-11-30 | `medusa-1.3-b29.apk` | Google account profiles sync watched, interested and episode progress with the Mac. The catalogue and pending changes remain available offline. |
 | b28 | 1.3 | 2026-11-27 | `medusa-1.3-b28.apk` | Account sessions renew automatically. Watched, interested and progress changes sync with your account, with offline changes retried when the connection returns. |
 | b27 | 1.3 | 2026-11-27 | `medusa-1.3-b27.apk` | The carousel trailer plays in the top 800 pixels instead of the full screen, and the page below moves up to meet it, on every page with a carousel. The Medusa icon is the leftmost stop in the top bar, with a soft glow when selected (OK opens Home). The year, dot and runtime or seasons have narrow spaces between them. |
 | b26 | 1.3 | 2026-11-27 | `medusa-1.3-b26.apk` | Scan the sign-in QR code and sign in on your phone without typing a TV code. Existing account profiles and history remain linked. |

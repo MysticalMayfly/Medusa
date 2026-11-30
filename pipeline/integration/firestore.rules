@@ -1,0 +1,68 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function googleUser() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com';
+    }
+    function textOrNull(data, key, max) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= max);
+    }
+    function validProgress(data) {
+      return !('progress' in data) || data.progress == null ||
+        (data.progress is map && data.progress.keys().hasOnly(['season', 'episode', 'at'])
+          && (!('season' in data.progress) || data.progress.season == null || (data.progress.season is int && data.progress.season >= 0 && data.progress.season <= 10000))
+          && (!('episode' in data.progress) || data.progress.episode == null || (data.progress.episode is int && data.progress.episode >= 0 && data.progress.episode <= 100000))
+          && textOrNull(data.progress, 'at', 64));
+    }
+    // Pipeline publishes using its server credentials, never a client account.
+    match /catalogue/{title} {
+      allow read: if googleUser();
+      allow write: if false;
+    }
+    match /meta/{document} {
+      allow read: if googleUser();
+      allow write: if false;
+    }
+    // One-time TV sign-in handoff: the 256-bit path is unguessable, and the
+    // Google credential is AES-GCM encrypted with a separate key in the QR.
+    match /tv_pairs/{pairing} {
+      allow get: if request.auth != null && pairing.matches('^[A-Za-z0-9_-]{43}$');
+      allow list, update: if false;
+      allow create: if googleUser()
+        && pairing.matches('^[A-Za-z0-9_-]{43}$')
+        && request.resource.data.keys().hasOnly(['owner_uid', 'iv', 'ciphertext', 'created_at'])
+        && request.resource.data.keys().hasAll(['owner_uid', 'iv', 'ciphertext', 'created_at'])
+        && request.resource.data.owner_uid == request.auth.uid
+        && request.resource.data.iv is string && request.resource.data.iv.matches('^[A-Za-z0-9_-]{16}$')
+        && request.resource.data.ciphertext is string && request.resource.data.ciphertext.size() >= 22
+        && request.resource.data.ciphertext.size() <= 16384
+        && request.resource.data.ciphertext.matches('^[A-Za-z0-9_-]+$')
+        && request.resource.data.created_at == request.time;
+      allow delete: if request.auth != null && resource.data.owner_uid == request.auth.uid;
+    }
+    match /profiles/{uid} {
+      allow read, delete: if googleUser() && request.auth.uid == uid;
+      allow create, update: if googleUser() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['name', 'photo_url', 'updated_at'])
+        && textOrNull(request.resource.data, 'name', 80)
+        && textOrNull(request.resource.data, 'photo_url', 2048)
+        && textOrNull(request.resource.data, 'updated_at', 64);
+      match /marks/{title} {
+        allow read, delete: if googleUser() && request.auth.uid == uid;
+        allow create, update: if googleUser() && request.auth.uid == uid
+          && title.matches('^(MD|MS)[0-9]{6,10}$')
+          && request.resource.data.keys().hasOnly(['watched', 'interested', 'watched_at', 'progress', 'watched_updated_at', 'interested_updated_at', 'progress_updated_at', 'watched_operation_id', 'interested_operation_id', 'progress_operation_id'])
+          && (!('watched' in request.resource.data) || request.resource.data.watched is bool)
+          && (!('interested' in request.resource.data) || request.resource.data.interested is bool)
+          && textOrNull(request.resource.data, 'watched_at', 64)
+          && textOrNull(request.resource.data, 'watched_updated_at', 64)
+          && textOrNull(request.resource.data, 'interested_updated_at', 64)
+          && textOrNull(request.resource.data, 'progress_updated_at', 64)
+          && textOrNull(request.resource.data, 'watched_operation_id', 128)
+          && textOrNull(request.resource.data, 'interested_operation_id', 128)
+          && textOrNull(request.resource.data, 'progress_operation_id', 128)
+          && validProgress(request.resource.data);
+      }
+    }
+  }
+}

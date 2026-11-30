@@ -23,3 +23,17 @@ __pycache__/
 .idea/deviceHardwareInput.xml
 # Supabase project for the central catalogue (scripts/catalogue)
 /supabase.properties
+# Firebase configuration stays local to this installation.
+/app/google-services.json
+
+# Local Medusa data, credentials, and generated files
+/mac/data/
+/mac/app/firebase_project.json
+/pipeline/Medusa.db*
+/pipeline/Backups/
+/pipeline/.tmdb_key
+/pipeline/.firebase-publisher-state.db*
+/pipeline/.venv-firebase/
+/pipeline/logs/
+/pipeline/integration/node_modules/
+/pipeline/integration/*-debug.log

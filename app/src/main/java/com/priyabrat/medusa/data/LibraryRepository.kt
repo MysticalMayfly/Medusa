@@ -19,6 +19,11 @@ import com.priyabrat.medusa.data.library.ProfileEvent
 import com.priyabrat.medusa.data.library.ProfileSync
 import com.priyabrat.medusa.data.library.OutboxDispatch
 import com.priyabrat.medusa.data.library.ServerProfiles
+import com.priyabrat.medusa.data.library.FirebaseProfileCoordinator
+import com.priyabrat.medusa.data.library.MarkOperation
+import com.priyabrat.medusa.data.library.PipelineId
+import com.priyabrat.medusa.data.library.QueuedMark
+import com.google.firebase.firestore.ListenerRegistration
 import org.json.JSONObject
 import com.priyabrat.medusa.data.library.Service
 import com.priyabrat.medusa.data.library.Title
@@ -70,6 +75,7 @@ import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 import java.util.Locale
+import java.util.UUID
 import kotlin.math.roundToInt
 
 /**
@@ -78,7 +84,7 @@ import kotlin.math.roundToInt
  * from one copy of the titles, so the same fact can't disagree between screens (docs/SLOTS.md "Must match").
  * Watched, Interested and episode progress you change on the TV are saved on the TV (changes.json).
  */
-class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
+class LibraryRepository(private val store: LibraryStore, private val firebase: FirebaseProfileCoordinator? = null) : MedusaRepository {
 
     private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val library = MutableStateFlow(Library.EMPTY)
@@ -88,6 +94,8 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
     private val profilesReady = MutableStateFlow(false)
     private val profileMutex = Mutex()
     private val outboxLock = Any()
+    private var firebaseListener: ListenerRegistration? = null
+    private var firebaseWatchingUid: String? = null
 
     /** Titles with your TV changes applied; rebuilt whenever the library or a change moves. */
     private val snap: Flow<Snap> = combine(library, changes, profilesFlow) { lib, ch, ps -> Snap(lib, ch, ps.current.id == "p1") }
@@ -108,6 +116,7 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
             profilesFlow.value = p
             changes.value = store.loadChanges(p.current.id)
             profilesReady.value = true
+            watchFirebase(p.current.id)
             val lib = store.loadCatalogue()
             library.value = lib
             _hasLibrary.value = lib.titles.isNotEmpty()
@@ -843,8 +852,21 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
 
     /** Records one change for the central database: stamped locally, queued, and sent when the TV is online. */
     private fun record(profile: String, kind: String, titleId: Int?, value: JSONObject) {
-        if (profile == Profiles.GUEST_ID) return
+        if (profile == Profiles.GUEST_ID || profile == Profiles.SIGNED_OUT.id) return
         val e = ProfileEvent(profile, kind, titleId, value, ProfileEvent.now())
+        if (firebase != null) {
+            val title = titleId?.let(PipelineId::toRemote) ?: return
+            if (kind !in setOf("watched", "interested", "progress")) return
+            val markValue: Any? = when (kind) {
+                "watched", "interested" -> value.getBoolean("on")
+                else -> mapOf("season" to value.optInt("season"), "episode" to value.optInt("episode"), "at" to value.optString("at"))
+            }
+            val watchedAt = if (kind == "watched" && markValue == true) value.optString("at").ifEmpty { null } else null
+            val item = QueuedMark(title, MarkOperation(kind, markValue, watchedAt, e.createdAt, UUID.randomUUID().toString()))
+            firebase.stage(profile, item)
+            io.launch { runCatching { firebase.persistAndFlush(profile, item) } }
+            return
+        }
         if (titleId != null && profile == profilesFlow.value.current.id) changes.update { it.copy(stamps = it.stamps + (titleId to e.createdAt)) }
         io.launch {
             synchronized(outboxLock) { store.saveOutbox(store.loadOutbox() + e) }
@@ -869,6 +891,13 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
      * rows, with this TV's newer changes on top. Profiles made on another device appear; ones deleted elsewhere go.
      */
     suspend fun syncProfiles() = kotlinx.coroutines.withContext(Dispatchers.IO) { profileMutex.withLock {
+        if (firebase != null) {
+            for (profile in profilesFlow.value.list) if (profile.id != Profiles.GUEST_ID) {
+                runCatching { firebase.flush(profile.id) }
+            }
+            watchFirebase(profilesFlow.value.current.id)
+            return@withLock
+        }
         flush()
         val ps = profilesFlow.value
         val tokens = ps.list.mapNotNull { p ->
@@ -907,6 +936,32 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
     var googleCloudProfile: (String) -> String? = { null }
     private val googleSessionRevision = MutableStateFlow(0)
 
+    private fun watchFirebase(uid: String) {
+        if (firebaseListener != null && firebaseWatchingUid == uid) return
+        firebaseListener?.remove()
+        firebaseListener = null
+        firebaseWatchingUid = null
+        val coordinator = firebase ?: return
+        if (uid == Profiles.GUEST_ID || !coordinator.signedIn(uid)) return
+        firebaseListener = runCatching {
+            coordinator.listen(uid) { remote ->
+                io.launch {
+                    profileMutex.withLock {
+                        val active = profilesFlow.value.current.id == uid
+                        val local = if (active) changes.value else store.loadChanges(uid)
+                        coordinator.applySnapshot(uid, local, remote) { merged ->
+                            store.saveChanges(uid, merged)
+                            if (active) changes.value = merged
+                        }
+                    }
+                    // A server snapshot also signals that connectivity returned.
+                    runCatching { coordinator.flush(uid) }
+                }
+            }
+        }.getOrNull()
+        if (firebaseListener != null) firebaseWatchingUid = uid
+    }
+
     suspend fun useGuestProfile() = kotlinx.coroutines.withContext(Dispatchers.IO) {
         profileMutex.withLock {
             val ps = profilesFlow.value
@@ -917,6 +972,7 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
             keep.clear()
             changes.value = store.loadChanges(Profiles.GUEST_ID)
             profilesFlow.value = next
+            watchFirebase(next.current.id)
         }
     }
 
@@ -954,6 +1010,7 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
                 changes.value = store.loadChanges(next.current.id)
             }
             profilesFlow.value = next
+            watchFirebase(next.current.id)
             googleSessionRevision.update { it + 1 }
         }
     }
@@ -992,14 +1049,16 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
                 keep.clear()
                 changes.value = ch
                 profilesFlow.value = next
+                watchFirebase(next.current.id)
             }
         }
     }
 
     override fun setInterested(id: String, on: Boolean) {
         val n = id.toIntOrNull() ?: return
+        if (firebase != null) record(profilesFlow.value.current.id, "interested", n, JSONObject().put("on", on))
         changes.update { it.copy(interested = it.interested + (n to on)) }
-        record(profilesFlow.value.current.id, "interested", n, JSONObject().put("on", on))
+        if (firebase == null) record(profilesFlow.value.current.id, "interested", n, JSONObject().put("on", on))
         save()
     }
 
@@ -1007,8 +1066,9 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
         val n = id.toIntOrNull() ?: return
         if (on) keep.add(n)
         val at = ProfileEvent.now()
+        if (firebase != null) record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", on).put("at", at))
         changes.update { it.copy(watched = it.watched + (n to on), watchedAt = if (on) it.watchedAt + (n to at) else it.watchedAt - n) }
-        record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", on).put("at", at))
+        if (firebase == null) record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", on).put("at", at))
         save()
     }
 
@@ -1025,13 +1085,19 @@ class LibraryRepository(private val store: LibraryStore) : MedusaRepository {
             if (eps.isNotEmpty() && s <= eps.size && e > eps[s - 1]) { if (s < eps.size) { s += 1; e = 1 } else e -= 1 }
         }
         val done = eps.isNotEmpty() && s == eps.size && e > 0 && eps.last() > 0 && e >= eps.last()
+        if (firebase != null) {
+            record(profilesFlow.value.current.id, "progress", n, JSONObject().put("season", s).put("episode", e).put("at", ProfileEvent.now()))
+            if (done) record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", true).put("at", ProfileEvent.now()))
+        }
         changes.update {
             var c = it.copy(progress = it.progress + (n to Changes.Progress(s, e, now())))
             if (done) c = c.copy(watched = c.watched + (n to true), watchedAt = c.watchedAt + (n to now()))
             c
         }
-        record(profilesFlow.value.current.id, "progress", n, JSONObject().put("season", s).put("episode", e).put("at", ProfileEvent.now()))
-        if (done) record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", true).put("at", ProfileEvent.now()))
+        if (firebase == null) {
+            record(profilesFlow.value.current.id, "progress", n, JSONObject().put("season", s).put("episode", e).put("at", ProfileEvent.now()))
+            if (done) record(profilesFlow.value.current.id, "watched", n, JSONObject().put("on", true).put("at", ProfileEvent.now()))
+        }
         save()
     }
 

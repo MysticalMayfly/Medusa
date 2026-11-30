@@ -1,0 +1,9 @@
+:root { color-scheme: dark; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #14121b; color: #f7f3ff; }
+main { max-width: 28rem; margin: 2rem; padding: 2.5rem; border: 1px solid #393342; border-radius: 1.5rem; background: #201b29; }
+main > p:first-child { color: #c4a1ff; letter-spacing: .22em; font-size: .75rem; }
+h1 { font-size: 1.9rem; }
+p { line-height: 1.5; color: #d4cddd; }
+button { border: 0; border-radius: .7rem; padding: .9rem 1.2rem; background: #d8beff; color: #201336; font-size: 1rem; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+#status { min-height: 1.5em; font-size: .9rem; }

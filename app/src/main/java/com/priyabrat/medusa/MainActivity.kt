@@ -1,6 +1,9 @@
 package com.priyabrat.medusa
 
 import android.os.Bundle
+import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
 import android.view.KeyEvent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -15,17 +18,20 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.priyabrat.medusa.data.LibraryRepository
-import com.priyabrat.medusa.data.library.CatalogueSource
-import com.priyabrat.medusa.data.library.GoogleAccount
-import com.priyabrat.medusa.data.library.TvGoogleSignIn
+import com.priyabrat.medusa.data.library.FirebaseAccounts
+import com.priyabrat.medusa.data.library.FirebaseCatalogue
+import com.priyabrat.medusa.data.library.FirebaseProfileCoordinator
+import com.priyabrat.medusa.data.library.FirebaseTvPairing
+import com.priyabrat.medusa.data.library.Profiles
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.MetadataChanges
 import com.priyabrat.medusa.ui.profiles.TvSignInDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import com.priyabrat.medusa.data.library.LibraryStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -43,23 +49,32 @@ import com.priyabrat.medusa.update.Updater
 class MainActivity : AppCompatActivity(), Updater.Listener {
 
     private companion object {
-        const val REFRESH_HOURS = 6L
         /** The intro plays once per process: coming back to Medusa while it is still in memory skips it. */
         var introPlayed = false
     }
 
     private lateinit var updater: Updater
     private var signInVisible by mutableStateOf(false)
-    private var signInChallenge by mutableStateOf<TvGoogleSignIn.Challenge?>(null)
+    private var signInChallenge by mutableStateOf<FirebaseTvPairing.Challenge?>(null)
     private var signInJob: Job? = null
 
     /** Your library, imported once from the Mac (Settings > Import library from Mac); screens stay the same. */
-    private val libraryStore by lazy { LibraryStore(applicationContext) }
-    private val repository by lazy { LibraryRepository(libraryStore).also { r ->
-        r.googleSignedIn = { GoogleAccount.isSignedIn(applicationContext, it) }
-        r.googleAccessToken = { GoogleAccount.accessToken(applicationContext, it) }
-        r.googleCloudProfile = { GoogleAccount.cloudProfile(applicationContext, it) }
+    private val accounts by lazy { FirebaseAccounts(applicationContext) }
+    private val coordinator by lazy { FirebaseProfileCoordinator(applicationContext, accounts) }
+    private val libraryStore by lazy { LibraryStore(applicationContext, firebase = true) }
+    private val repository by lazy { LibraryRepository(libraryStore, coordinator).also { r ->
+        r.googleSignedIn = { runCatching { accounts.signedIn(it) }.getOrDefault(false) }
     } }
+    private var catalogueListener: ListenerRegistration? = null
+    private var catalogueUid: String? = null
+    private var catalogueJob: Job? = null
+    private var catalogueRefreshPending = false
+    private val connectivity by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            lifecycleScope.launch { runCatching { repository.syncProfiles() } }
+        }
+    }
 
     private var settings by mutableStateOf(
         SettingsUiState(version = "", status = "", buttonLabel = "", buttonEnabled = true, progressPercent = null, updateWaiting = false),
@@ -76,18 +91,18 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         updater = Updater(this, this)
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val accounts = GoogleAccount(applicationContext)
-                while (isActive) {
-                    accounts.renewSessions()
-                    delay(15_000)
-                }
-            }
-        }
-        lifecycleScope.launch {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                while (isActive) {
-                    runCatching { repository.syncProfiles() }
-                    delay(15_000)
+                try {
+                    repository.profiles().collect { profiles ->
+                        if (profiles.ready) {
+                            val ids = listOfNotNull(profiles.current?.id) + profiles.profiles.map { it.id }
+                            val uid = ids.distinct().firstOrNull { it != Profiles.GUEST_ID && runCatching { accounts.signedIn(it) }.getOrDefault(false) }
+                            watchCatalogue(uid)
+                        }
+                    }
+                } finally {
+                    catalogueListener?.remove()
+                    catalogueListener = null
+                    catalogueUid = null
                 }
             }
         }
@@ -100,9 +115,6 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         lifecycleScope.launch {
             val lib = withContext(Dispatchers.IO) { libraryStore.loadCatalogue() }
             settings = settings.copy(libraryStatus = libraryLine(lib.titles.size, lib.exportedAt))
-            // The TV keeps its own cache; it refreshes from Supabase in the background when it is a few hours old.
-            val age = runCatching { java.time.Duration.between(java.time.Instant.parse(lib.exportedAt), java.time.Instant.now()) }.getOrNull()
-            if (savedInstanceState == null && (age == null || age.toHours() >= REFRESH_HOURS)) refreshCatalogue()
         }
 
         setContent {
@@ -131,8 +143,6 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         if (savedInstanceState == null) updater.check()
     }
 
-    private val google by lazy { GoogleAccount(this) }
-
     /** Add or restore a Google account, or link an already-migrated legacy profile. */
     private fun signInWithGoogle(profile: String?, onDone: () -> Unit) {
         if (signInJob?.isActive == true) return
@@ -140,14 +150,11 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         signInChallenge = null
         signInJob = lifecycleScope.launch {
             val r = runCatching {
-                val device = TvGoogleSignIn(google)
+                val device = FirebaseTvPairing(accounts, FirebaseFirestore.getInstance())
                 val challenge = device.start()
                 signInChallenge = challenge
                 val account = device.finish(challenge)
-                val linked = google.resolveProfile(account, profile)
-                val id = GoogleAccount.localProfileForUser(applicationContext, account.userId) ?: linked
-                GoogleAccount.save(applicationContext, id, account, linked)
-                val synced = repository.useGoogleProfile(id, account.name, account.photoUrl)
+                val synced = repository.useGoogleProfile(account.uid, account.name, account.photoUrl)
                 account.name to synced
             }
             r.onSuccess {
@@ -170,7 +177,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     private fun signOutOfGoogle(profile: String, onDone: () -> Unit) {
         lifecycleScope.launch {
             repository.removeLocalProfile(profile)
-            GoogleAccount.signOut(applicationContext, profile)
+            accounts.signOut(profile)
             onDone()
         }
     }
@@ -184,21 +191,44 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         return getString(R.string.import_done, count, time)
     }
 
-    /** Downloads the central catalogue from Supabase into the TV's cache and swaps it in (Settings button, or on launch). */
+    /** Uses a single version listener and only downloads documents that changed. */
+    private fun watchCatalogue(uid: String?) {
+        if (uid == catalogueUid && catalogueListener != null) return
+        catalogueListener?.remove()
+        catalogueListener = null
+        catalogueUid = uid
+        if (uid == null) return
+        catalogueListener = accounts.firestore(uid).collection("meta").document("catalogue")
+            .addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
+                if (error == null && doc != null && !doc.metadata.isFromCache && doc.getBoolean("publishing") == false) refreshCatalogue()
+            }
+    }
+
     private fun refreshCatalogue() {
-        if (!CatalogueSource.configured) return
+        if (catalogueJob?.isActive == true) {
+            catalogueRefreshPending = true
+            return
+        }
         val before = settings.libraryStatus
         settings = settings.copy(importEnabled = false, libraryStatus = getString(R.string.import_looking))
-        lifecycleScope.launch {
+        catalogueJob = lifecycleScope.launch {
             val line = runCatching {
-                val text = CatalogueSource.fetch()
+                val uid = catalogueUid ?: error("Sign in to refresh the catalogue")
+                val source = FirebaseCatalogue(applicationContext, accounts.firestore(uid))
+                val text = FirebaseCatalogue.asLibraryJson(source.refresh())
                 val lib = withContext(Dispatchers.IO) { libraryStore.saveCatalogue(text) }
                 repository.replaceLibrary(lib)
-                // Profiles too: send this TV's changes and fetch the Master's (a failure here leaves the cache as it is).
-                runCatching { repository.syncProfiles() }
                 libraryLine(lib.titles.size, lib.exportedAt)
             }.getOrElse { getString(R.string.import_failed, it.message ?: "no connection", before) }
             settings = settings.copy(importEnabled = true, libraryStatus = line)
+        }
+        catalogueJob?.invokeOnCompletion {
+            lifecycleScope.launch {
+                if (catalogueRefreshPending) {
+                    catalogueRefreshPending = false
+                    refreshCatalogue()
+                }
+            }
         }
     }
 
@@ -213,6 +243,16 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     override fun onResume() {
         super.onResume()
         updater.onResume() // continues an install after the user grants "unknown sources"
+    }
+
+    override fun onStart() {
+        super.onStart()
+        runCatching { connectivity.registerDefaultNetworkCallback(networkCallback) }
+    }
+
+    override fun onStop() {
+        runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+        super.onStop()
     }
 
     override fun onDestroy() {

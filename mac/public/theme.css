@@ -1,0 +1,187 @@
+/* One look for the whole app. Loaded last, so these rules settle what the per-page sheets left different.
+   The rules: controls are pills, inputs are 12px, cards are 16px, the hero is 24px.
+   Posters lift on hover; controls only change colour. One short entrance, no blur, no stagger. */
+:root { --r-in: 12px; --r-card: 16px; --r-hero: 24px; --ease: cubic-bezier(.2,.8,.2,1); --accent: var(--live); }
+
+/* ---------- motion ---------- */
+.ent { animation: mm-rise .3s var(--ease) both; animation-delay: 0ms !important; }
+.drop { animation: none; }
+@keyframes mm-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.panel { animation-duration: .32s; }
+.iconbtn:hover, .pill-btn:hover, .tab:hover, .more:hover, .up:hover, .add:hover, .wbtn:hover { transform: none; }
+.tab:hover .ic, .tab.on .ic { transform: none; }
+.add::after { display: none; }
+.add:hover { opacity: .9; }
+
+/* ---------- type scale ---------- */
+.page-title h1, .uv-head h1 { font-size: clamp(30px, 3.2vw, 44px); line-height: 1.05; font-weight: 800; }
+.page-title { align-items: baseline; }
+.section > h2, .tn-rhead h2, .uv-ghead h2 { font-size: 20px; font-weight: 700; }
+.panel h2 { font-size: 26px; line-height: 1.1; }
+
+/* ---------- header ---------- */
+header.top .search .ic { z-index: 1; pointer-events: none; }
+header.top .srch, header.top .iconbtn, header.top .pill-btn { min-height: 42px; height: 42px; }
+header.top .iconbtn { width: 42px; }
+.brand-mark { width: 38px; height: 38px; border-radius: 11px; }
+.brand-name { font-size: 20px; }
+.mainnav { border-radius: 999px; }
+.mainnav a { border-radius: 999px; font-size: 14px; padding: 8px 16px; }
+.rv-pill { gap: 8px; font-size: 14px; color: var(--muted); padding: 0 14px; }
+.rv-pill:hover { color: var(--fg); }
+.rv-pill .rv-n { width: 8px; height: 8px; border-radius: 50%; background: var(--warning); }
+.wrap.home header.top .pill-btn { background: color-mix(in srgb, var(--surface) 55%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); }
+@media (max-width: 1280px) { .rv-pill .lbl { display: none; } }
+
+/* ---------- controls: all pills ---------- */
+.btn, .btn.sm, .qbtn, .ghost, .tn-btns .btn, .tn-cbtn, .more { border-radius: 999px; }
+.btn { min-height: 40px; padding: 0 18px; font-size: 14px; font-weight: 500; }
+.btn.pri { font-weight: 600; }
+.btn.sm { min-height: 32px; padding: 0 13px; }
+.tn-btns .btn { min-height: 46px; padding: 0 24px; font-size: 15px; font-weight: 600; }
+.tn-btns .btn:not(.pri) { background: color-mix(in srgb, var(--surface) 60%, transparent); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.btn:not(.pri):not(.danger):hover, .qbtn:not(.on):hover { background: color-mix(in srgb, var(--fg) 9%, var(--raised)); }
+.btn.pri:hover { opacity: .9; }
+.tab, .sel, .chip, .seg { min-height: 38px; font-size: 14px; }
+.tab { padding: 0 14px; gap: 8px; }
+.tab.on { background: var(--fg); color: var(--inv); border-color: var(--fg); box-shadow: none; }
+.tab.on .cnt { background: color-mix(in srgb, var(--inv) 14%, transparent); color: var(--inv); }
+.filters { gap: 12px; }
+.iconbtn.sm { border-radius: 999px; }
+
+/* ---------- surfaces: one card radius ---------- */
+.box, .api, .panelbox, .kpi, .pg, .callout, .li, .rv, .result, .statline, .up, .uv-tile, .tbl-wrap { border-radius: var(--r-card); }
+.uv-hero, .tn-hero { border-radius: var(--r-hero); }
+.fld, .tagedit { border-radius: var(--r-in); }
+.statline { margin-top: 12px; }
+
+/* ---------- poster wall (Movies, TV shows, search) ---------- */
+.grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 26px 16px; }
+.pc { position: relative; display: flex; flex-direction: column; gap: 3px; min-width: 0; cursor: pointer; animation: mm-rise .3s var(--ease) both; }
+.calm .pc { animation: none; }
+.pc-art { position: relative; aspect-ratio: 2 / 3; margin-bottom: 6px; border-radius: 12px; overflow: hidden; background: var(--raised); border: 1px solid var(--line);
+  transition: transform .25s var(--ease), box-shadow .25s; }
+.pc-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.pc-img.ph { display: grid; place-items: center; padding: 14px; text-align: center; color: var(--muted);
+  background: linear-gradient(160deg, var(--raised), var(--surface)); }
+.pc-img.ph b { font-size: 16px; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; }
+.pc:hover .pc-art, .pc:focus-visible .pc-art { transform: translateY(-4px) scale(1.03); box-shadow: 0 14px 34px var(--shadow); }
+.pc:focus-visible { outline: none; }
+.pc:focus-visible .pc-art { outline: 3px solid var(--fg); outline-offset: 3px; }
+.pc.done .pc-img { opacity: .4; filter: saturate(.5); }
+.pc.done .pc-t { color: var(--muted); }
+.pc-t { font-size: 14px; font-weight: 600; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.pc-s { font-size: 12px; color: var(--muted); }
+.pc-w { position: absolute; right: 8px; bottom: 8px; width: 36px; height: 36px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid rgba(255,255,255,.4); background: rgba(0,0,0,.62); color: #fff; opacity: 0; transition: opacity .2s, background .2s;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.pc-w svg { width: 18px; height: 18px; }
+.pc:hover .pc-w, .pc:focus-within .pc-w, .pc-w.on { opacity: 1; }
+.pc-w:hover { background: rgba(0,0,0,.85); }
+.pc-w.on { background: #fff; border-color: #fff; color: #07070B; }
+.pc-heart, .tn-heart { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center;
+  background: rgba(0,0,0,.62); color: var(--accent); font-size: 14px; }
+.pc-badge { position: absolute; left: 8px; top: 8px; max-width: calc(100% - 46px); display: flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px;
+  background: rgba(0,0,0,.72); color: #fff; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-flag { position: absolute; left: 10px; bottom: 12px; width: 9px; height: 9px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 0 3px rgba(0,0,0,.55); }
+.pc-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,.25); }
+.pc-bar i, .tn-cbar i { display: block; height: 100%; background: var(--accent); }
+.pc-next { align-self: flex-start; margin-top: 4px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--line-2); background: var(--raised); color: var(--fg); font-size: 12px; font-weight: 600; }
+.pc-next:hover { background: var(--fg); color: var(--inv); }
+
+/* ---------- home rows ---------- */
+.tn-p .tn-pimg, .tn-p .ph { border-radius: 12px; }
+.tn-p:hover .tn-pimg, .tn-p:hover .ph, .tn-p:focus-visible .tn-pimg, .tn-p:focus-visible .ph { transform: translateY(-4px) scale(1.03); }
+.tn-link { text-decoration: none; }
+.tn-link:hover { text-decoration: underline; }
+
+/* ---------- detail panel ---------- */
+.fold-btn { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 46px; padding: 0 16px; border-radius: var(--r-in);
+  border: 1px solid var(--line-2); background: transparent; color: var(--muted); font-size: 14px; font-weight: 600; }
+.fold-btn:hover, .fold-btn[aria-expanded="true"] { color: var(--fg); border-color: var(--line-hover); }
+.qbtn.on.fav { background: var(--accent); border-color: var(--accent); }
+.svc, .uv-svc { border-radius: 999px; padding: 3px 10px; }
+
+/* ---------- Horror: "Standard" look uses the app's own colours and type ---------- */
+.hh[data-world="medusa"][data-mode="dark"] {
+  --bg:#07070B; --bg2:#0E0E14; --bg3:#15151E; --line:#22222D; --ink:#F2F1EE; --muted:#A09EAC; --faint:#6E6C7A;
+  --accent:#FF5D73; --accent-ink:#07070B; --focus:#F2F1EE; --hero:#07070B; --hero-ink:#F2F1EE; --hero-muted:#A09EAC;
+  --art1:#FF5D73; --art2:#F2F1EE; --art3:#07070B; --blood:transparent; --dot:transparent; --chip-ink:#07070B;
+}
+.hh[data-world="medusa"][data-mode="light"] {
+  --bg:#F4F3EF; --bg2:#FFFFFF; --bg3:#F0EFEA; --line:#E4E2DB; --ink:#16151B; --muted:#63616E; --faint:#8C8A96;
+  --accent:#E0364F; --accent-ink:#FFFFFF; --focus:#16151B; --hero:#F4F3EF; --hero-ink:#16151B; --hero-muted:#63616E;
+  --art1:#E0364F; --art2:#16151B; --art3:#F4F3EF; --blood:transparent; --dot:transparent; --chip-ink:#16151B;
+}
+.hh[data-world="medusa"] { --display:'Bricolage Grotesque',Georgia,serif; --body:'Geist',system-ui,sans-serif; --t-size:17px; --t-track:-0.01em; --stamp-text:"SEEN"; --radius:12px; }
+.hh[data-world="medusa"] :is(h1, h2, h3) { letter-spacing: -0.02em; }
+
+@media (max-width: 640px) {
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 18px 10px; }
+  .pc-t { font-size: 13px; }
+  .brand-name { font-size: 18px; }
+}
+
+/* ---------- Universes ---------- */
+.uv-wall { grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.uv-n { display: none; }
+.uv-head .eyebrow { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+
+/* ---------- header on small screens: logo + actions, search, and a bottom tab bar like a TV app ---------- */
+header.top .top-actions { flex: 0 0 auto; margin-left: auto; justify-content: flex-end; }
+@media (max-width: 760px) {
+  .tabs, .frow { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gut)); padding: 0 var(--gut); }
+  .tabs::-webkit-scrollbar, .frow::-webkit-scrollbar { display: none; }
+  .tab, .fgroup, .frow > * { flex-shrink: 0; }
+  .fgroup { flex-wrap: nowrap; }
+  .frow { justify-content: flex-start; }
+}
+@media (max-width: 640px) {
+  header.top { gap: 10px; }
+  header.top .brand-name { display: none; }
+  header.top .search { order: 3; }
+  .wrap { padding-bottom: 104px; }
+  header.top .mainnav, .wrap.home header.top .mainnav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 60; width: auto; max-width: none; margin: 0;
+    justify-content: space-around; gap: 0; padding: 8px 6px calc(8px + env(safe-area-inset-bottom)); border: 0; border-top: 1px solid var(--line); border-radius: 0;
+    background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px); }
+  .mainnav a { font-size: 12.5px; padding: 9px 10px; }
+  .wrap.home .tn-hero { padding-top: 150px; min-height: 500px; }
+  .toast { bottom: 84px; }
+  .page-title { gap: 4px 12px; }
+}
+
+/* ---------- Horror, streaming style ---------- */
+.hs-tabs { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.hs-tabs .chip { text-decoration: none; min-height: 36px; }
+.hs-tabs .hs-look { margin-left: auto; border-style: dashed; }
+.hs-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 7px; vertical-align: 1px; flex-shrink: 0; }
+.tn-rhead h2 .hs-dot { width: 10px; height: 10px; margin-right: 9px; vertical-align: 2px; }
+.pc-s .hs-dot { margin-right: 5px; }
+.hs .filters .tabs { align-items: center; }
+span.tn-link { cursor: default; }
+@media (max-width: 760px) {
+  .hs-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 0 calc(-1 * var(--gut)); padding: 0 var(--gut); }
+  .hs-tabs::-webkit-scrollbar { display: none; }
+  .hs-tabs .chip { flex-shrink: 0; }
+  .hs-tabs .hs-look { margin-left: 0; }
+}
+.chip, .tab, .seg { white-space: nowrap; }
+
+/* ---------- Inside the Medusa Mac app: the window buttons sit over the top-left corner ---------- */
+/* Same left margin as everything else; the header just starts below the window buttons. */
+.mac-shell .wrap:not(.home) { padding-top: 46px; }
+.mac-shell .wrap.home header.top { padding-top: 46px; }
+
+/* ---------- Interested heart on poster cards ---------- */
+.tn-item { position: relative; display: flex; flex-direction: column; scroll-snap-align: start; }
+.fav-btn { position: absolute; top: 8px; right: 8px; z-index: 2; width: 34px; height: 34px; padding: 0; border-radius: 50%; display: grid; place-items: center;
+  border: 1px solid rgba(255,255,255,.35); background: rgba(0,0,0,.55); color: #fff; opacity: 0; transition: opacity .2s, background .2s, transform .2s;
+  backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.fav-btn svg { fill: none; stroke: currentColor; stroke-width: 2; }
+.fav-btn:hover { background: rgba(0,0,0,.8); transform: scale(1.08); }
+.fav-btn.on { opacity: 1; color: var(--accent); border-color: transparent; background: rgba(0,0,0,.62); }
+.fav-btn.on svg { fill: currentColor; stroke: currentColor; }
+.tn-item:hover .fav-btn, .tn-item:focus-within .fav-btn, .pc:hover .fav-btn, .pc:focus-within .fav-btn { opacity: 1; }
+.tn-item:hover .tn-pimg, .tn-item:hover .tn-p .ph { transform: translateY(-4px) scale(1.03); box-shadow: 0 14px 34px var(--shadow); }
+.tn-item:hover .fav-btn { transform: translateY(-4px); }
+@media (hover: none) { .fav-btn { opacity: 1; width: 30px; height: 30px; top: 6px; right: 6px; } }
