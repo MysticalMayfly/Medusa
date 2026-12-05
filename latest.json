@@ -1,7 +1,7 @@
 {
-  "versionCode": 30,
+  "versionCode": 31,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b30.apk",
-  "sha256": "651f5f6c3e63c76fd2f419443c3d4216bc4b806ace453a5efbdb68de70a33d5a",
-  "notes": "On the top bar the carousel is 800 pixels tall; with a trailer playing it grows to 924 pixels. The first row always starts where the carousel ends, so it moves down as the carousel grows. The title and buttons stay at the carousel's bottom left. Universes is now Franchises, between Horror and More. The Medusa icon has no glow, and pressing it five times opens a new page (blank for now). The loading screen title slides in smoothly without shaking, and carousel titles no longer flash while changing."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b31.apk",
+  "sha256": "9de09ea3e197c72eb9bd285e425d3ea5ff8ae120c6d4e8d87ed4cf3249b06b41",
+  "notes": "Rows are redesigned with bigger cards, fewer per row. The focused card opens into a wide card with the backdrop and its details below, and plays the trailer after about two seconds. Pressing OK grows that card into a full title page with the trailer still playing, the details and buttons over it, and more details below; this replaces the side panel. Every row starts at its first title. The carousel keeps its size when you move down to the rows. Mark watched has a short animation and turns gold when marked. Streaming service and app icons now come from the Mac library and are kept on the TV."
 }
