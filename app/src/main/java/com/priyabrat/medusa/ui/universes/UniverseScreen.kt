@@ -131,12 +131,14 @@ private fun EntryRow(e: UniverseEntry, actions: UniverseActions) {
     ) {
         Tick(e.seen) { actions.onWatched(e.id, !e.seen) }
         val f = rememberFocusable()
+        val src = com.priyabrat.medusa.ui.components.rememberOpenSource()
         Row(
             Modifier
                 .weight(1f)
                 .focusRing(f.focused.value, radius = 8.dp)
                 .clip(Shapes.Input)
-                .tvClick(f) { actions.onOpen(e.id) },
+                .then(com.priyabrat.medusa.ui.components.openSourceOf(src))
+                .tvClick(f) { src.open(e.id, actions.onOpen) },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.Gap12),
         ) {

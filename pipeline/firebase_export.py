@@ -77,3 +77,16 @@ def load_catalogue(path):
                     item[child] = sorted(rows, key=lambda r: json.dumps(r, sort_keys=True, ensure_ascii=False))
                 records[item['medusa_id']] = item
         return records
+
+
+def load_icons(path):
+    """The icons table (import_icons.py) as {icon: {keys, png, sha256, license, attribution, source_url}}; {} if absent."""
+    uri = 'file:' + quote(str(Path(path).resolve()), safe='/') + '?mode=ro'
+    with sqlite3.connect(uri, uri=True) as db:
+        db.row_factory = sqlite3.Row
+        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='icons'").fetchone():
+            return {}
+        return {row['icon']: {'keys': [k for k in row['keys'].split(',') if k], 'png': bytes(row['png']),
+                              'sha256': row['sha256'], 'license': row['license'],
+                              'attribution': row['attribution'], 'source_url': row['source_url']}
+                for row in db.execute('SELECT * FROM icons ORDER BY icon')}

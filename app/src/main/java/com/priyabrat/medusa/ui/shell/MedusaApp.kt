@@ -19,6 +19,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.focusGroup
 import com.priyabrat.medusa.data.FilterKeys
 import com.priyabrat.medusa.data.MedusaRepository
@@ -29,7 +30,7 @@ import com.priyabrat.medusa.ui.components.LocalToast
 import com.priyabrat.medusa.ui.components.LocalTrailersPaused
 import com.priyabrat.medusa.ui.components.ToastState
 import com.priyabrat.medusa.ui.detail.DetailActions
-import com.priyabrat.medusa.ui.detail.DetailPanel
+import com.priyabrat.medusa.ui.detail.TitlePage
 import com.priyabrat.medusa.ui.home.HomeActions
 import com.priyabrat.medusa.ui.home.HomeScreen
 import com.priyabrat.medusa.ui.horror.HorrorActions
@@ -160,18 +161,31 @@ fun MedusaApp(
     // Actions are built once (remember), not on every recomposition of the shell. A new object each
     // time made Compose rebuild the whole open screen whenever the shell changed, e.g. when the
     // details panel opened or the update status moved.
-    val open: (String) -> Unit = remember { { panelId = it } }
+    // Opening a title: the trailer showing now (shelf card or carousel) is handed to the title page.
+    val open: (String) -> Unit = remember { { id ->
+        com.priyabrat.medusa.ui.components.SharedTrailerPlayer.handoff = com.priyabrat.medusa.ui.components.SharedTrailerPlayer.shownId
+        panelId = id
+    } }
+    // True once the title page covers the screen: the page under it is then not drawn at all.
+    var pageCovered by remember { mutableStateOf(false) }
     val hero = remember(repo) { HeroActions(onOpen = open, onInterested = repo::setInterested, onSeen = repo::setWatched) }
 
     CompositionLocalProvider(
         LocalToast provides toast::show,
         LocalTrailersPaused provides (panelId != null),
         com.priyabrat.medusa.ui.components.LocalHeroFocus provides heroFocus,
+        com.priyabrat.medusa.ui.components.LocalHeaderFocused provides inHeader,
     ) {
         // No background here: the window background (themes.xml window_bg, the same colour) already
         // paints it. Painting it twice cost the TV's GPU a full-screen fill on every frame.
         Box(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxSize().focusRequester(pageFocus).focusGroup()) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = if (pageCovered) 0f else 1f }
+                    .focusRequester(pageFocus)
+                    .focusGroup(),
+            ) {
             when (val s = page) {
                 // Placeholder: holds the header's place until the page is built.
                 null -> if (screen != Screen.Profiles) header()
@@ -304,16 +318,30 @@ fun MedusaApp(
                     onMarkTaps = { go(Screen.Blank) },
                 )
             }
+            panelId?.let { id ->
+                val detail by remember(id) { repo.detail(id) }.collectAsState(initial = null as TitleDetail?)
+                val origin = remember(id) { com.priyabrat.medusa.ui.components.OpenOrigin.rect }
+                TitlePage(
+                    detail,
+                    remember(repo) { DetailActions(onWatched = repo::setWatched, onInterested = repo::setInterested) },
+                    origin = origin,
+                    onCovered = { pageCovered = it },
+                    onClose = {
+                        com.priyabrat.medusa.ui.components.SharedTrailerPlayer.handoff = null
+                        pageCovered = false
+                        panelId = null
+                        val back = com.priyabrat.medusa.ui.components.OpenOrigin.restore
+                        com.priyabrat.medusa.ui.components.OpenOrigin.set(null, null)
+                        scope.launch {
+                            withFrameNanos { }
+                            if (back == null || !runCatching { back.requestFocus(FocusDirection.Enter) }.getOrDefault(false)) {
+                                headerFocus.tabs.requestWhenReady()
+                            }
+                        }
+                    },
+                )
+            }
             toast.Host()
-        }
-
-        panelId?.let { id ->
-            val detail by remember(id) { repo.detail(id) }.collectAsState(initial = null as TitleDetail?)
-            DetailPanel(
-                detail,
-                remember(repo) { DetailActions(onWatched = repo::setWatched, onInterested = repo::setInterested) },
-                onClose = { panelId = null },
-            )
         }
     }
 

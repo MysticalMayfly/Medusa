@@ -22,14 +22,26 @@ import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -107,11 +119,13 @@ fun ArtPlaceholder(
 fun PosterCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Modifier, width: Dp? = Dimens.PosterW) {
     val f = rememberFocusable()
     val focused = f.focused.value
+    val src = rememberOpenSource()
     val lift by animateFloatAsState(if (focused) 1f else 0f, tween(Motion.LiftMs, easing = Motion.Ease), label = "lift")
     Column(
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier.fillMaxWidth())
-            .tvClick(f) { onOpen(card.id) },
+            .openSource(src)
+            .tvClick(f) { src.open(card.id, onOpen) },
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Box(
@@ -216,17 +230,21 @@ fun ShelfHeader(title: String, modifier: Modifier = Modifier, count: Int? = null
 }
 
 /**
- * A sideways-scrolling row of posters (.tn-row). No scroll bar; focus comes back to the last poster you left.
+ * A sideways-scrolling row of titles (.tn-row), Netflix / Prime Video style (b31): bigger posters, about six across,
+ * and the focused one opens into a landscape card ([ShelfCard]).
  *
- * Speed: when the page is about to scroll a shelf into view, Compose builds it ahead of time in the
- * idle gaps between frames. By default that covers only the first 2 posters, so the rest of the row
- * was still built in the very frame the row appeared, which dropped frames on the TV. Prefetching a
- * whole screen width of posters moves that work out of the scroll.
+ * No position memory (Prince, 2026-12-05): entering a row always lands on its first title, and a row scrolls back
+ * to its start once focus leaves it.
+ *
+ * Speed: when the page is about to scroll a shelf into view, Compose builds it ahead of time in the idle gaps
+ * between frames; prefetching a whole screen width of cards moves that work out of the scroll.
  */
-@OptIn(ExperimentalComposeUiApi::class, ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifier, onSeeAll: (() -> Unit)? = null) {
-    val rowState = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = PostersPerScreen) })
+    val rowState = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = CardsPerScreen) })
+    val first = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
     Column(modifier.fillMaxWidth()) {
         ShelfHeader(
             shelf.title,
@@ -237,15 +255,154 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
             onSeeAll = onSeeAll,
         )
         LazyRow(
-            modifier = Modifier.fillMaxWidth().focusRestorer(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onFocusChanged { if (!it.hasFocus && (rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 0)) scope.launch { rowState.scrollToItem(0) } }
+                .focusProperties { onEnter = { if (shelf.items.isNotEmpty()) first.requestFocus() } },
             state = rowState,
-            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 12.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(Dimens.Gap14),
+            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 12.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(Dimens.Gap16),
         ) {
-            items(shelf.items, key = { it.id }, contentType = { "poster" }) { PosterCard(it, onOpen) }
+            itemsIndexed(shelf.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, card ->
+                ShelfCard(card, onOpen, if (i == 0) Modifier.focusRequester(first) else Modifier)
+            }
         }
     }
 }
+
+/**
+ * A title on a shelf (b31). At rest: a 2:3 poster. Focused: the card opens sideways into a rounded 16:9 card at the
+ * same height, showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
+ * scrolling never loads a video). Its title, year and length, ratings and synopsis show under it.
+ * OK opens the title page, which grows out of this card and keeps the trailer playing.
+ *
+ * Speed: the width and fades are read in layout and drawing only, so focusing a card never rebuilds the row.
+ */
+@Composable
+fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+    val f = rememberFocusable()
+    val focused = f.focused.value
+    val src = rememberOpenSource()
+    val open = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(focused) { open.animateTo(if (focused) 1f else 0f, tween(Motion.CardOpenMs, easing = Motion.Ease)) }
+    // The trailer only after resting on the card, and never while something covers the page.
+    val covered = LocalTrailersPaused.current
+    var preview by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, card.trailerId) {
+        preview = false
+        if (focused && card.trailerId != null) { delay(PreviewDelayMs); preview = true }
+    }
+    var trailerShown by remember { mutableStateOf(false) }
+    val minW = Dimens.ShelfCardW
+    val maxW = Dimens.ShelfCardOpenW
+    Column(
+        modifier.layout { m, c ->
+            val w = (minW + (maxW - minW) * open.value).roundToPx()
+            val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+            layout(w, p.height) { p.place(0, 0) }
+        },
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(Dimens.ShelfCardH)
+                .focusRing(focused, radius = 12.dp, width = 2.5.dp)
+                .graphicsLayer {
+                    shape = CardShape
+                    clip = true
+                    shadowElevation = 16.dp.toPx() * open.value
+                }
+                .background(MedusaColors.Raised)
+                .openSource(src)
+                .tvClick(f) { src.open(card.id, onOpen) },
+        ) {
+            // The poster fades out as the card opens; the backdrop (loaded only once focused) fades in.
+            ArtPlaceholder(
+                card.title,
+                url = card.posterUrl,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = (1f - open.value) * if (card.watched) 0.4f else 1f
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    },
+            )
+            if (focused || open.value > 0f) {
+                ArtPlaceholder(
+                    card.title,
+                    url = card.backdropUrl ?: card.posterUrl,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                )
+            }
+            if (preview && !covered && card.trailerId != null) {
+                key(card.id) {
+                    TrailerLayer(
+                        videoId = card.trailerId,
+                        paused = false,
+                        dipped = false,
+                        onEnded = { preview = false },
+                        onFailed = { preview = false },
+                        onShown = { trailerShown = it },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+            // A soft fade at the bottom so the watched mark and progress read over any picture.
+            if (card.watched) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(7.dp)
+                        .size(20.dp)
+                        .background(MedusaColors.Gold, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(MedusaIcons.Check, Color(0xFF1A1405), 12.dp) }
+            } else if (card.interested) {
+                Box(
+                    Modifier.align(Alignment.TopEnd).padding(7.dp).size(Dimens.HeartBtn).background(MedusaColors.CardScrim, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(MedusaIcons.HeartFilled, MedusaColors.Accent, 11.dp) }
+            }
+            if (card.badge != null) {
+                Text(
+                    card.badge, style = MedusaType.Small, color = Color.White, maxLines = 1,
+                    modifier = Modifier.align(Alignment.TopStart).padding(7.dp).background(Color(0xB8000000), Shapes.Pill).padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+            }
+            if (card.progress != null) {
+                ProgressLine(card.progress, MedusaColors.Accent, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 3.dp, track = Color.White.copy(alpha = 0.25f))
+            }
+        }
+        // Details under the focused card; the space is kept under every card so the row never changes height.
+        Box(Modifier.fillMaxWidth().height(Dimens.ShelfDetailsH).padding(top = 8.dp)) {
+            if (focused || open.value > 0f) {
+                Column(
+                    Modifier.graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(card.title, style = MedusaType.CardTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (card.meta.isNotEmpty()) Text(card.meta, style = MedusaType.Mono, color = MedusaColors.Muted, maxLines = 1)
+                        card.ratings.take(2).forEach { RatingBadge(it) }
+                    }
+                    if (card.overview.isNotEmpty()) {
+                        Text(card.overview, style = MedusaType.Small, color = MedusaColors.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** How long a card must keep focus before its trailer starts loading. */
+private const val PreviewDelayMs = 2_000L
+
+/** Cards across the screen at once (960 dp; one open card plus the posters beside it): about 6. */
+private const val CardsPerScreen = 7
+
+private val CardShape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp)
 
 /** Continue watching (.tn-c): a 16:9 still with a progress bar, then a button to tick the next episode. */
 @Composable
@@ -253,8 +410,9 @@ fun ContinueCard(item: ContinueItem, onOpen: (String) -> Unit, onTick: (String) 
     val f = rememberFocusable()
     val focused = f.focused.value
     val lift by animateFloatAsState(if (focused) 1f else 0f, tween(Motion.LiftMs, easing = Motion.Ease), label = "clift")
+    val src = rememberOpenSource()
     Column(Modifier.width(Dimens.ContinueW), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Column(Modifier.tvClick(f) { onOpen(item.id) }) {
+        Column(Modifier.openSource(src).tvClick(f) { src.open(item.id, onOpen) }) {
             ArtPlaceholder(
                 item.title,
                 url = item.backdropUrl,
@@ -274,9 +432,6 @@ fun ContinueCard(item: ContinueItem, onOpen: (String) -> Unit, onTick: (String) 
         Pill("✓ " + item.nextLabel, onClick = { onTick(item.id) }, height = 22.dp, textStyle = MedusaType.Small, modifier = Modifier.padding(top = 3.dp))
     }
 }
-
-/** Posters that fit across the screen at once (960 dp wide, [Dimens.PosterW] plus the gap): 8 and a part. */
-private const val PostersPerScreen = 10
 
 private val ContinueShape = androidx.compose.foundation.shape.RoundedCornerShape(9.dp)
 

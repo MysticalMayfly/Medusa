@@ -64,6 +64,7 @@ import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
@@ -130,6 +131,7 @@ fun HeroCarousel(
     val firstRound = remember { FocusRequester() }
     var heroSize by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     val wholeHero = remember { WholeHero { heroSize } }
+    val heroPlace = rememberOpenSource()
     val bringHero = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
@@ -191,9 +193,18 @@ fun HeroCarousel(
     // Prince, 2026-12-05: the carousel is [height] (REST_H) tall on the top bar and grows to TRAILER_H with focus
     // inside. The first shelf starts right where the carousel ends, so it moves down as the carousel grows. The text
     // and buttons stay on the carousel's bottom-left. Every page's carousel (Home, Movies, TV shows, Horror) is this one.
+    // Prince, 2026-12-05 (b31): once grown, the carousel keeps its size when focus moves down to the shelves (it used
+    // to shrink as the page scrolled and left artefacts); it shrinks back only when focus returns to the top bar.
+    var expanded by remember { mutableStateOf(false) }
+    LaunchedEffect(focusInside) { if (focusInside) expanded = true }
+    val headerFocused = LocalHeaderFocused.current
+    LaunchedEffect(headerFocused) {
+        androidx.compose.runtime.snapshotFlow { headerFocused?.value == true }.collect { if (it && !focusInside) expanded = false }
+    }
     val grown by androidx.compose.animation.core.animateDpAsState(
-        if (focusInside) TRAILER_H else height, tween(Motion.ColorMs * 2), label = "heroHeight",
+        if (expanded) TRAILER_H else height, tween(Motion.ColorMs * 2), label = "heroHeight",
     )
+    val infoSource = rememberOpenSource()
     Box(
         modifier
             .fillMaxWidth()
@@ -210,6 +221,7 @@ fun HeroCarousel(
             }
             .bringIntoViewRequester(bringHero)
             .onSizeChanged { heroSize = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }
+            .onPlaced { heroPlace.coords = it }
             // A focused button asks the page to scroll it into view; the page would move it towards the middle and
             // push the carousel half off screen. Every such request is turned into "show the whole carousel".
             .bringIntoViewResponder(wholeHero)
@@ -391,11 +403,14 @@ fun HeroCarousel(
                             onTint = MedusaColors.Accent,
                             modifier = Modifier.focusRequester(firstRound).pages(left = true, right = false),
                         )
-                        GlassRound(MedusaIcons.Info, onClick = { actions.onOpen(pick.id) })
-                        GlassRound(
-                            MedusaIcons.Check,
-                            onClick = { actions.onSeen(pick.id, !pick.seen) },
+                        GlassRound(MedusaIcons.Info, onClick = {
+                            // The title page grows out of the whole carousel, keeping its trailer playing.
+                            OpenOrigin.set(heroPlace.coords?.takeIf { it.isAttached }?.boundsInWindow(), infoSource.focus)
+                            actions.onOpen(pick.id)
+                        }, modifier = Modifier.focusRequester(infoSource.focus))
+                        WatchedToggle(
                             on = pick.seen,
+                            onClick = { actions.onSeen(pick.id, !pick.seen) },
                             modifier = Modifier.pages(left = false, right = true),
                         )
                     }
@@ -447,6 +462,9 @@ private val TITLE_MAX_W = 700.dp   // from the left margin to just short of the 
 private const val TRAILER_PLAYING = 0
 private const val TRAILER_ENDED = 1
 private const val TRAILER_FAILED = 2
+
+/** True while focus is in the top bar (the shell sets it); the carousel shrinks back to rest then. */
+val LocalHeaderFocused = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>?> { null }
 
 /** Set by the carousel while it has focus; the shell shrinks and fades the top bar then. */
 val LocalHeroFocus = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }

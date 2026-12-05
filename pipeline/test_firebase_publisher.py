@@ -3,7 +3,7 @@ import subprocess
 import sys
 import unittest
 
-from firebase_publisher import FirestoreRemote, publish
+from firebase_publisher import FirestoreRemote, publish, publish_icons
 
 
 class Remote:
@@ -23,6 +23,29 @@ class Remote:
 
     def commit_catalogue(self, revision):
         self.versions.append(revision)
+
+    def write_icons(self, value):
+        self.icons = value
+
+
+class IconPublisherTest(unittest.TestCase):
+    def test_icons_publish_once_until_changed(self):
+        db, remote = sqlite3.connect(':memory:'), Remote()
+        icons = {'netflix': {'keys': ['PF02', 'nfx'], 'png': b'x', 'sha256': 'a', 'license': 'Apache-2.0',
+                             'attribution': 'DI', 'source_url': 'u'}}
+        self.assertTrue(publish_icons(db, remote, icons, '2026-01-01', limit=10))
+        self.assertEqual(remote.icons['revision'], 1)
+        remote.icons = None
+        self.assertTrue(publish_icons(db, remote, icons, '2026-01-01', limit=10))
+        self.assertIsNone(remote.icons)
+        icons['netflix']['sha256'] = 'b'
+        self.assertTrue(publish_icons(db, remote, icons, '2026-01-01', limit=10))
+        self.assertEqual(remote.icons['revision'], 2)
+
+    def test_no_icons_no_write(self):
+        remote = Remote()
+        self.assertTrue(publish_icons(sqlite3.connect(':memory:'), remote, {}, '2026-01-01'))
+        self.assertFalse(hasattr(remote, 'icons'))
 
 
 class PublisherTest(unittest.TestCase):

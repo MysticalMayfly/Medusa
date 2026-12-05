@@ -18,12 +18,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -131,8 +134,17 @@ fun Monogram(text: String, argb: Long?, size: Dp, modifier: Modifier = Modifier)
             .background(argb?.let { Color(it) } ?: MedusaColors.Line2),
         contentAlignment = Alignment.Center,
     ) {
+        // The icon published from Medusa.db first (IconStore), then the logo built into the app, then the letters.
+        val published = com.priyabrat.medusa.data.library.IconStore.bitmaps[text]
         val logo = Logos.forKey(text)
-        if (logo != null) {
+        if (published != null) {
+            val img = androidx.compose.runtime.remember(published) { published.asImageBitmap() }
+            androidx.compose.foundation.Image(
+                img, contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.padding(size * 0.1f).fillMaxSize(),
+            )
+        } else if (logo != null) {
             androidx.compose.foundation.Image(
                 painterResource(logo), contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
@@ -301,5 +313,90 @@ fun ProgressLine(fraction: Float, color: Color, modifier: Modifier = Modifier, h
                 .fillMaxWidth(fraction.coerceIn(0f, 1f))
                 .background(color, Shapes.Pill),
         )
+    }
+}
+
+/**
+ * Mark watched (b31): a round button on the carousel ([label] null) or a pill on the title page. Marking it pops the
+ * button and sends a gold ring outwards; the marked state is gold. Every animated value is read while drawing only.
+ */
+@Composable
+fun WatchedToggle(
+    on: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    label: String? = null,
+    f: Focusable = rememberFocusable(),
+) {
+    val focused = f.focused.value
+    val pop = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    val burst = androidx.compose.runtime.remember { androidx.compose.animation.core.Animatable(1f) }
+    var last by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(on) }
+    androidx.compose.runtime.LaunchedEffect(on) {
+        if (on == last) return@LaunchedEffect
+        last = on
+        if (on) {
+            launch { burst.snapTo(0f); burst.animateTo(1f, tween(560, easing = androidx.compose.animation.core.FastOutSlowInEasing)) }
+            pop.snapTo(0.82f)
+            pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.38f, stiffness = 520f))
+        } else {
+            pop.snapTo(0.92f)
+            pop.animateTo(1f, androidx.compose.animation.core.spring(dampingRatio = 0.6f, stiffness = 700f))
+        }
+    }
+    val bg = animateColorAsState(
+        when {
+            on -> MedusaColors.Gold
+            focused -> Color.White.copy(alpha = 0.16f)
+            else -> MedusaColors.GlassFill
+        },
+        tween(220), label = "watchedBg",
+    )
+    val fg = if (on) Color(0xFF1A1405) else Color.White
+    val shape = if (label == null) CircleShape else Shapes.Pill
+    val content: @Composable () -> Unit = {
+        Icon(MedusaIcons.Check, fg, if (label == null) 15.dp else 13.dp)
+        if (label != null) Text(label, style = MedusaType.ControlStrong, color = fg, maxLines = 1)
+    }
+    val base = modifier
+        .focusRing(focused)
+        // The gold ring that spreads out when a title is marked, drawn around the button (outside its clip).
+        .drawBehind {
+            val b = burst.value
+            if (b < 1f) {
+                val grow = 9.dp.toPx() * b
+                val r = if (label == null) size.minDimension / 2 + grow else size.height / 2 + grow
+                drawRoundRect(
+                    MedusaColors.Gold.copy(alpha = 0.85f * (1f - b)),
+                    topLeft = androidx.compose.ui.geometry.Offset(-grow, -grow),
+                    size = androidx.compose.ui.geometry.Size(size.width + 2 * grow, size.height + 2 * grow),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(r, r),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(2.5.dp.toPx() * (1f - b) + 0.5f),
+                )
+            }
+        }
+        .graphicsLayer { scaleX = pop.value; scaleY = pop.value }
+    if (label == null) {
+        Box(
+            base
+                .size(Dimens.HeroBtn)
+                .clip(shape)
+                .drawBehind { drawRect(bg.value) }
+                .border(1.dp, if (on) MedusaColors.Gold else if (focused) Color.White.copy(alpha = 0.55f) else MedusaColors.GlassLine, shape)
+                .tvClick(f, onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) { content() }
+    } else {
+        Row(
+            base
+                .height(Dimens.HeroBtn)
+                .clip(shape)
+                .drawBehind { drawRect(bg.value) }
+                .border(1.dp, if (on) MedusaColors.Gold else if (focused) Color.White.copy(alpha = 0.55f) else MedusaColors.GlassLine, shape)
+                .tvClick(f, onClick = onClick)
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) { content() }
     }
 }

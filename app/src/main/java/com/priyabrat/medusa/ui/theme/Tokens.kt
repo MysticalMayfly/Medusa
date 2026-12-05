@@ -37,6 +37,7 @@ object MedusaColors {
     val Warning = Color(0xFFFAB219)
     val Critical = Color(0xFFD03B3B)
     val Imdb = Color(0xFFF5C518)
+    val Gold = Color(0xFFE9B949)          // b31: a title marked watched (Mark watched button)
     val GlassFill = Color(0x6114141A)      // rgba(20,20,26,.38)
     val GlassLine = Color(0x47FFFFFF)      // rgba(255,255,255,.28)
     val CardScrim = Color(0x9E000000)      // rgba(0,0,0,.62)
@@ -72,6 +73,12 @@ object Dimens {
     val HeroInfoMaxW = 430.dp
     val HeroBtn = 35.dp
     val PageHeroHeight = 300.dp
+
+    // shelves (b31, Netflix / Prime Video style): bigger posters, fewer per row; the focused one opens to 16:9
+    val ShelfCardW = 128.dp          // about 6 across the 960 dp screen
+    val ShelfCardH = 192.dp          // 2:3
+    val ShelfCardOpenW = 341.dp      // 16:9 at the same height
+    val ShelfDetailsH = 64.dp        // the focused card's title, line and synopsis under it
 
     // posters (Mac: 148 px shelf posters, 150 px min wall column, 2:3)
     val PosterW = 104.dp
@@ -110,7 +117,9 @@ object Motion {
     const val RiseMs = 300            // entrance: rise 8 px, fade in
     val RiseOffset = 5.dp
     const val PanelMs = 320           // details panel slide
+    const val TitlePageMs = 420       // b31: the title page growing out of its card
     const val LiftMs = 250            // poster lift on focus
+    const val CardOpenMs = 240        // b31: a shelf card opening into its landscape shape
     const val HeartMs = 200           // heart fade
     const val ColorMs = 150           // controls only change colour
     const val HeroZoomMs = 18_000     // carousel backdrop slow zoom

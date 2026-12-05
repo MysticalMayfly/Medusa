@@ -112,6 +112,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
             buttonLabel = getString(R.string.btn_check),
             importLabel = getString(R.string.btn_import),
         )
+        lifecycleScope.launch { runCatching { com.priyabrat.medusa.data.library.IconStore.loadCached(applicationContext) } }
         lifecycleScope.launch {
             val lib = withContext(Dispatchers.IO) { libraryStore.loadCatalogue() }
             settings = settings.copy(libraryStatus = libraryLine(lib.titles.size, lib.exportedAt))
@@ -198,6 +199,11 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         catalogueListener = null
         catalogueUid = uid
         if (uid == null) return
+        // Icons are published next to the catalogue (meta/icons); fetched only when their revision changed.
+        lifecycleScope.launch {
+            runCatching { com.priyabrat.medusa.data.library.IconStore.refresh(applicationContext, accounts.firestore(uid)) }
+                .onFailure { android.util.Log.d("MedusaIcons", "refresh failed: ${it.message}") }
+        }
         catalogueListener = accounts.firestore(uid).collection("meta").document("catalogue")
             .addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
                 if (error == null && doc != null && !doc.metadata.isFromCache && doc.getBoolean("publishing") == false) refreshCatalogue()

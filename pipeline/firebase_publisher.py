@@ -10,7 +10,7 @@ import sqlite3
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-from firebase_export import WriteBudget, fingerprint, load_catalogue
+from firebase_export import WriteBudget, fingerprint, load_catalogue, load_icons
 
 ROOT = Path(__file__).resolve().parent
 PROJECT = 'medusa-1e550'
@@ -28,6 +28,11 @@ class FirestoreRemote:
         # publication cannot be mistaken for a complete catalogue.
         self.client.collection('meta').document('catalogue').set(
             {'schema_version': 1, 'revision': revision - 1, 'publishing': True})
+
+    def write_icons(self, value):
+        # One document holds every icon (about 0.5 MB, under Firestore's 1 MB limit), so a client reads them in one go
+        # and the existing /meta read rule covers it.
+        self.client.collection('meta').document('icons').set(value)
 
     def commit_catalogue(self, revision):
         self.client.collection('meta').document('catalogue').set(
@@ -82,6 +87,26 @@ def publish(db, remote, records, day, limit=5000):
     return True
 
 
+def publish_icons(db, remote, icons, day, limit=5000):
+    """Publishes meta/icons when the icons table changed since the last run. One write."""
+    if not icons:
+        return True
+    digest = fingerprint({name: {k: v for k, v in icon.items() if k != 'png'} for name, icon in icons.items()})
+    with db:
+        db.execute('CREATE TABLE IF NOT EXISTS published_icons (id INTEGER PRIMARY KEY CHECK(id=1), digest TEXT NOT NULL, revision INTEGER NOT NULL)')
+    row = db.execute('SELECT digest, revision FROM published_icons WHERE id=1').fetchone()
+    if row and row[0] == digest:
+        return True
+    if not WriteBudget(db, limit=limit).reserve(day):
+        return False
+    revision = (row[1] if row else 0) + 1
+    remote.write_icons({'schema_version': 1, 'revision': revision, 'icons': icons})
+    with db:
+        db.execute('INSERT INTO published_icons VALUES (1,?,?) ON CONFLICT(id) DO UPDATE SET digest=excluded.digest, revision=excluded.revision',
+                   (digest, revision))
+    return True
+
+
 def main():
     parser = argparse.ArgumentParser(description='Publish the Pipeline catalogue to Medusa Firebase.')
     parser.add_argument('--db', type=Path, default=ROOT / 'Medusa.db')
@@ -96,7 +121,7 @@ def main():
     if not records:
         raise ValueError('Refusing an empty catalogue')
     if not args.apply:
-        print(f'Dry run: {len(records)} catalogue records available; no cloud requests or state writes.')
+        print(f'Dry run: {len(records)} catalogue records and {len(load_icons(args.db))} icons available; no cloud requests or state writes.')
         return
     try:
         from google.cloud import firestore
@@ -115,7 +140,9 @@ def main():
             credentials = FirebaseCliCredentials()
         with sqlite3.connect(args.state, timeout=30) as db:
             day = datetime.datetime.now(ZoneInfo('America/Los_Angeles')).date().isoformat()
-            complete = publish(db, FirestoreRemote(firestore.Client(project=PROJECT, credentials=credentials)), records, day, limit=args.max_writes)
+            remote = FirestoreRemote(firestore.Client(project=PROJECT, credentials=credentials))
+            complete = publish(db, remote, records, day, limit=args.max_writes)
+            complete = publish_icons(db, remote, load_icons(args.db), day, limit=args.max_writes) and complete
         print('Catalogue published.' if complete else 'Daily publisher limit reached; resume on the next quota day.')
 
 

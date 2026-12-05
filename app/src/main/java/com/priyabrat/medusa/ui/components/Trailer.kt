@@ -80,11 +80,16 @@ fun TrailerLayer(
     // paging to the next pick no longer builds a new WebView (that stalled the TV for 130 to 170 ms).
     val view = remember { SharedTrailerPlayer.warmUp(context) }
     val player = SharedTrailerPlayer.player
+    // Hand-off (b31): opening a title whose trailer is already showing (a shelf card, the carousel) keeps that video
+    // playing into the title page instead of starting it again. The giving layer neither pauses nor hides it.
+    val handingOff = { SharedTrailerPlayer.handoff == videoId }
+    val takeOver = remember(videoId) { SharedTrailerPlayer.handoff == videoId && SharedTrailerPlayer.shownId == videoId }
     var second by remember { mutableFloatStateOf(0f) }
     var duration by remember { mutableFloatStateOf(0f) }
     var playingSince by remember { mutableFloatStateOf(-1f) }   // playback second when this run of playing began
     var errors by remember { mutableIntStateOf(0) }
     val alpha = remember { Animatable(0f) }
+    var revealed by remember(videoId) { mutableStateOf(false) }
 
     DisposableEffect(player) {
         val p = player ?: return@DisposableEffect onDispose {}
@@ -95,19 +100,31 @@ fun TrailerLayer(
             override fun onError(youTubePlayer: YouTubePlayer, error: PlayerConstants.PlayerError) { android.util.Log.d("MedusaTrailer", "error $error"); view.post { errors += 1 } }
             // Setters reach the Compose state from the player's thread via post().
             private fun setSecond(s: Float) { second = s }
-            private fun setDuration(d: Float) { duration = d }
+            private fun setDuration(d: Float) { duration = d; SharedTrailerPlayer.duration = d }
             private fun setState(st: PlayerConstants.PlayerState) {
                 if (st == PlayerConstants.PlayerState.PLAYING) { hideCaptions(view); if (playingSince < 0f) playingSince = second } else playingSince = -1f
             }
         }
         p.addListener(listener)
         // Leaving: stop listening and silence the shared player; the next layer loads its own video into it.
-        onDispose { p.removeListener(listener); p.setVolume(0); p.mute(); p.pause() }
+        onDispose {
+            p.removeListener(listener)
+            if (!handingOff()) {
+                p.setVolume(0); p.mute(); p.pause()
+                if (SharedTrailerPlayer.shownId == videoId) SharedTrailerPlayer.shownId = null
+            }
+        }
     }
 
     // Load the trailer hidden and muted, a moment after the pick appears.
     LaunchedEffect(player, videoId) {
         val p = player ?: return@LaunchedEffect
+        if (takeOver) {
+            // Already playing and shown: carry on from where it is.
+            duration = SharedTrailerPlayer.duration
+            alpha.snapTo(1f); revealed = true
+            return@LaunchedEffect
+        }
         alpha.snapTo(0f); second = 0f; duration = 0f; playingSince = -1f
         p.mute(); p.setVolume(0)
         delay(TrailerTiming.START_AT_MS)
@@ -120,13 +137,16 @@ fun TrailerLayer(
     // Pause and resume: hidden and silent at once; shown again only after SIGN_S of playback.
     LaunchedEffect(player, paused) {
         val p = player ?: return@LaunchedEffect
+        if (paused && handingOff()) return@LaunchedEffect
         if (paused) { alpha.snapTo(0f); p.setVolume(0); p.mute(); p.pause() } else if (second > 0f) p.play()
     }
 
     // Reveal once playing for SIGN_S; fade out END_LEAD before the end; then tell the carousel.
-    var revealed by remember(videoId) { mutableStateOf(false) }
     val shown by rememberUpdatedState(onShown)
-    LaunchedEffect(revealed) { shown(revealed) }
+    LaunchedEffect(revealed) {
+        if (revealed) SharedTrailerPlayer.shownId = videoId
+        shown(revealed)
+    }
     var fading by remember(videoId) { mutableStateOf(false) }
     LaunchedEffect(second, playingSince, paused, revealed, fading) {
         if (player == null) return@LaunchedEffect
@@ -144,6 +164,8 @@ fun TrailerLayer(
             alpha.animateTo(0f, tween(TrailerTiming.FADE_MS, easing = LinearEasing))
             p.pause()
             if (!isPaused) ended()
+        } else if (revealed && takeOver) {
+            alpha.snapTo(1f)
         } else if (revealed) {
             p.unMute()
             launch { fadeVolume(p, 0, if (dipped) 30 else 100) }
@@ -151,7 +173,7 @@ fun TrailerLayer(
         }
     }
     // A shown trailer resumed after a pause has to wait out YouTube's sign again.
-    LaunchedEffect(paused) { if (paused) revealed = false }
+    LaunchedEffect(paused) { if (paused && !handingOff()) revealed = false }
     LaunchedEffect(dipped) { if (revealed && !fading) player?.setVolume(if (dipped) 30 else 100) }
 
     // Cover the carousel like a background image: 16:9, cropped to fill.
@@ -179,6 +201,12 @@ object SharedTrailerPlayer {
     private var view: YouTubePlayerView? = null
     var player by mutableStateOf<YouTubePlayer?>(null)
         private set
+    /** The video whose picture is showing right now, or null. */
+    var shownId: String? = null
+    /** Set while a title page takes over [shownId]'s video (see TrailerLayer). */
+    var handoff: String? = null
+    /** The current video's length, for a layer that takes it over mid-play. */
+    var duration = 0f
 
     fun warmUp(context: android.content.Context): YouTubePlayerView {
         view?.let { return it }

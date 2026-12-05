@@ -253,7 +253,18 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
         watched = t.watched,
         dotArgb = dot,
         posterUrl = t.r.poster,
+        backdropUrl = t.r.backdrop,
+        trailerId = trailerOf(t),
+        meta = cardMeta(t),
+        overview = t.r.overview ?: "",
+        ratings = ratings(t),
     )
+
+    private fun trailerOf(t: T) = t.r.trailerKey?.takeIf { t.r.trailerOk != 0 }
+    private fun cardMeta(t: T) = listOfNotNull(
+        t.year?.toString(),
+        if (t.isShow) seasonsLabel(t) else t.r.runtime?.let { "$it min" },
+    ).joinToString(" · ")
 
     /** A wall poster (app.js cardHtml): airing badge, progress bar for a show you're partway through. */
     private fun Snap.wallCard(t: T): TitleCard {
@@ -261,7 +272,8 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
         val sub = if (going) "S${t.progSeason} E${t.progEpisode ?: 0} done"
         else listOfNotNull(t.year?.toString(), if (t.isShow && t.r.seasons > 0) seasonsLabel(t) else null, scoreLabel(t).ifEmpty { null }).joinToString(" · ")
         val pct = if (going && t.r.totalEpisodes > 0) epsDone(t).toFloat() / t.r.totalEpisodes else null
-        return TitleCard(t.sid, t.r.title, sub, t.interested, t.watched, badge = airing(t)?.short, progress = pct?.takeIf { it > 0f }, posterUrl = t.r.poster)
+        return TitleCard(t.sid, t.r.title, sub, t.interested, t.watched, badge = airing(t)?.short, progress = pct?.takeIf { it > 0f }, posterUrl = t.r.poster,
+            backdropUrl = t.r.backdrop, trailerId = trailerOf(t), meta = cardMeta(t), overview = t.r.overview ?: "", ratings = ratings(t))
     }
 
     // ================================================================ carousel (tonight.js)
@@ -396,7 +408,7 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
             watchOptions = options,
             interested = t.interested,
             seen = t.watched,
-            trailerId = t.r.trailerKey?.takeIf { t.r.trailerOk != 0 },
+            trailerId = trailerOf(t),
             backdropUrl = t.r.backdrop,
             posterUrl = t.r.poster,
         )
@@ -818,7 +830,15 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
             trailerUrl = r.trailerKey?.let { "https://www.youtube.com/watch?v=$it" },
             backdropUrl = r.backdrop,
             posterUrl = r.poster,
-        )
+        ).let { d ->
+            val pick = heroPick(t, "", first = false)
+            d.copy(
+                watchLabel = pick.watchLabel,
+                watchOptions = pick.watchOptions,
+                trailerId = pick.trailerId,
+                genres = r.tmdbGenres.ifEmpty { r.genres }.take(3).joinToString(" · "),
+            )
+        }
     }
 
     // ================================================================ search (app.js filtered, q)

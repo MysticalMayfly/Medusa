@@ -23,6 +23,12 @@ data class TitleCard(
     val progress: Float? = null,          // 0..1 bar along the poster's bottom edge
     val dotArgb: Long? = null,            // coloured dot before the subtitle (Horror: streaming service)
     val posterUrl: String? = null,        // TMDB poster; null shows the title on a plain card
+    // The focused shelf card turns into a landscape card (b31): backdrop, then the trailer, with these details below.
+    val backdropUrl: String? = null,
+    val trailerId: String? = null,        // YouTube id, same rule as the carousel's
+    val meta: String = "",                // "2002 · 115 min" or "2019 · 3 seasons"
+    val overview: String = "",
+    val ratings: List<Rating> = emptyList(),
 )
 
 /** One entry in the Watch now chooser. */
@@ -226,6 +232,11 @@ data class TitleDetail(
     val trailerUrl: String? = null,       // YouTube page, opened in the YouTube app
     val backdropUrl: String? = null,
     val posterUrl: String? = null,
+    // The title page (b31) has the carousel's watch button and plays the trailer behind the details.
+    val watchLabel: String = "",
+    val watchOptions: List<WatchOption> = emptyList(),
+    val trailerId: String? = null,
+    val genres: String = "",              // "Horror · Mystery"
 )
 
 data class SearchUiState(
