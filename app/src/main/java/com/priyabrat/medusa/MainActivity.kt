@@ -2,6 +2,7 @@ package com.priyabrat.medusa
 
 import android.os.Bundle
 import android.content.Context
+import coil3.disk.directory
 import android.net.ConnectivityManager
 import android.net.Network
 import android.view.KeyEvent
@@ -83,9 +84,23 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Images: a smaller memory cache than Coil's default (the TV has little free memory), cached on disk instead.
+        // Disk: Coil's default is 2% of free space (often 40 to 100 MB on a TV box, a few hundred backdrops), so
+        // posters and backdrops were downloaded again. Here: up to 1 GB (the whole collection, about 650 MB for
+        // 2,529 titles, fits with room to grow), but never more than a quarter of the space left (counting what the
+        // cache already holds). Same folder as Coil's default, so pictures cached by earlier builds are kept. It is
+        // in the app's cache, so Android can still clear it when storage runs low. [ImagePrefetch] fills it.
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx)
                 .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.12).build() }
+                .diskCache {
+                    val dir = ctx.cacheDir.resolve("coil3_disk_cache")
+                    val held = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    val mb = 1024L * 1024
+                    coil3.disk.DiskCache.Builder()
+                        .directory(dir)
+                        .maxSizeBytes(((ctx.cacheDir.usableSpace + held) / 4).coerceIn(64 * mb, 1024 * mb))
+                        .build()
+                }
                 .build()
         }
         updater = Updater(this, this)
@@ -116,6 +131,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         lifecycleScope.launch {
             val lib = withContext(Dispatchers.IO) { libraryStore.loadCatalogue() }
             settings = settings.copy(libraryStatus = libraryLine(lib.titles.size, lib.exportedAt))
+            ImagePrefetch.start(lifecycleScope, applicationContext, lib)
         }
 
         setContent {
@@ -224,6 +240,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
                 val text = FirebaseCatalogue.asLibraryJson(source.refresh())
                 val lib = withContext(Dispatchers.IO) { libraryStore.saveCatalogue(text) }
                 repository.replaceLibrary(lib)
+                ImagePrefetch.start(lifecycleScope, applicationContext, lib)
                 libraryLine(lib.titles.size, lib.exportedAt)
             }.getOrElse { getString(R.string.import_failed, it.message ?: "no connection", before) }
             settings = settings.copy(importEnabled = true, libraryStatus = line)
