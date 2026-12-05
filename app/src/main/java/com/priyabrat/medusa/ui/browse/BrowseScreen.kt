@@ -97,12 +97,16 @@ fun BrowseScreen(state: BrowseUiState, actions: BrowseActions, header: @Composab
 /** A page that scrolls as one column: full-width blocks on top, then the poster wall in rows. */
 @Composable
 fun PageGrid(content: LazyListScope.() -> Unit) {
-    LazyColumn(
-        Modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(bottom = Dimens.SafeBottom),
-        verticalArrangement = Arrangement.spacedBy(Dimens.WallGapV),
-        content = content,
-    )
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    com.priyabrat.medusa.ui.components.CenterShelves(state) { centering ->
+        LazyColumn(
+            Modifier.fillMaxWidth().then(centering),
+            state = state,
+            contentPadding = PaddingValues(bottom = Dimens.SafeBottom),
+            verticalArrangement = Arrangement.spacedBy(Dimens.WallGapV),
+            content = content,
+        )
+    }
 }
 
 fun LazyListScope.fullWidth(key: String, content: @Composable () -> Unit) {

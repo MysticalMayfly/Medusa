@@ -52,6 +52,7 @@ import com.priyabrat.medusa.ui.components.HeroCarousel
 import com.priyabrat.medusa.ui.components.Monogram
 import com.priyabrat.medusa.ui.components.ProgressLine
 import com.priyabrat.medusa.ui.components.SectionGap
+import com.priyabrat.medusa.ui.components.CenterShelves
 import com.priyabrat.medusa.ui.components.ShelfHeader
 import com.priyabrat.medusa.ui.components.ShelfRow
 import com.priyabrat.medusa.ui.components.rise
@@ -85,8 +86,9 @@ fun HomeScreen(
     heroEntry: FocusRequester? = null,
     listState: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
 ) {
+    CenterShelves(listState) { centering ->
     LazyColumn(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().then(centering),
         state = listState,
         contentPadding = PaddingValues(bottom = Dimens.SafeBottom),
         verticalArrangement = Arrangement.spacedBy(SectionGap),
@@ -119,6 +121,7 @@ fun HomeScreen(
             )
         }
         state.progress?.let { p -> item("progress") { ProgressSection(p, actions.onPlatform, Modifier.rise()) } }
+    }
     }
 }
 

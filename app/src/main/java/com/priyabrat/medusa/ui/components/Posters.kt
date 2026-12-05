@@ -22,7 +22,6 @@ import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
@@ -42,6 +41,17 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.IntState
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.runtime.CompositionLocalProvider
@@ -79,6 +89,7 @@ fun ArtPlaceholder(
     shape: Shape = RectangleShape,
     url: String? = null,
     corner: Dp = 0.dp,
+    sizePx: androidx.compose.ui.unit.IntSize? = null,
 ) {
     Box(
         modifier.background(Brush.linearGradient(listOf(tint, MedusaColors.Surface)), shape),
@@ -90,9 +101,11 @@ fun ArtPlaceholder(
             // A clipping layer per poster made each scroll frame on the TV's GPU slow (50+ layers on a wall).
             val context = androidx.compose.ui.platform.LocalContext.current
             val px = with(androidx.compose.ui.platform.LocalDensity.current) { corner.toPx() }
-            val request = androidx.compose.runtime.remember(url, px) {
+            // A known [sizePx] lets a picture already in memory show on the very first frame, not one frame later.
+            val request = androidx.compose.runtime.remember(url, px, sizePx) {
                 coil3.request.ImageRequest.Builder(context).data(url).apply {
                     if (px > 0f) transformations(coil3.transform.RoundedCornersTransformation(px))
+                    if (sizePx != null) size(sizePx.width, sizePx.height)
                 }.build()
             }
             coil3.compose.AsyncImage(
@@ -247,58 +260,171 @@ fun ShelfHeader(title: String, modifier: Modifier = Modifier, count: Int? = null
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
-    val rowState = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = CardsPerScreen) })
+    // The row loops (Prince, 2026-12-06): right from the last title comes back to the first, left from the first goes
+    // to the last. The row is the titles repeated many times over, resting on a copy of the first title in the middle.
+    val n = shelf.items.size
+    val count = if (n > 1) n * LoopCopies else n
+    val home = if (n > 1) n * (LoopCopies / 2) else 0
+    val rowState = rememberLazyListState(
+        initialFirstVisibleItemIndex = home,
+        prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = CardsPerScreen) },
+    )
     val first = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
-    Column(modifier.fillMaxWidth()) {
+    // Up and down: the page centres this shelf (heading, frame and details) on the screen when focus enters it.
+    val centering = LocalShelfCentering.current
+    val token = remember { Any() }
+    val placed = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    // The direction of the last move along this row, for the slide: +1 right, -1 left, 0 on entering the row.
+    val moved = remember { mutableIntStateOf(0) }
+    var lastFocused by remember { mutableIntStateOf(-1) }
+    Column(
+        modifier
+            .fillMaxWidth()
+            .onPlaced { placed[0] = it }
+            .onFocusChanged {
+                val c = centering ?: return@onFocusChanged
+                if (it.hasFocus) {
+                    if (c.owner === token) return@onFocusChanged
+                    c.owner = token
+                    // Two frames: the row grows by its details first, then it is measured and centred.
+                    scope.launch { withFrameNanos { }; withFrameNanos { }; c.center(placed[0]) }
+                } else if (c.owner === token) c.owner = null
+            },
+    ) {
         ShelfHeader(
             shelf.title,
             Modifier.padding(horizontal = Dimens.SafeH),
             count = shelf.count,
             dotArgb = shelf.dotArgb,
         )
-        // The focused title always sits in the first slot: the row scrolls the titles through it.
-        val firstSlot = with(LocalDensity.current) { Dimens.SafeH.toPx() }
-        val spec = remember(firstSlot) { FirstSlot(firstSlot) }
-        CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
+        // The focused title always sits in the first slot, from the very frame it takes focus: the row is pinned to it
+        // (requestScrollToItem) instead of scrolling there afterwards, so the highlight never moves.
+        CompositionLocalProvider(LocalBringIntoViewSpec provides PinnedRow) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
-                .onFocusChanged { if (!it.hasFocus && (rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 0)) scope.launch { rowState.scrollToItem(0) } }
+                .onFocusChanged {
+                    if (!it.hasFocus) lastFocused = -1
+                    if (!it.hasFocus && (rowState.firstVisibleItemIndex != home || rowState.firstVisibleItemScrollOffset > 0)) scope.launch { rowState.scrollToItem(home) }
+                }
                 .focusProperties { onEnter = { if (shelf.items.isNotEmpty()) first.requestFocus() } },
             state = rowState,
             contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(Dimens.Gap16),
         ) {
-            itemsIndexed(shelf.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, card ->
-                ShelfCard(card, onOpen, if (i == 0) Modifier.focusRequester(first) else Modifier)
+            items(count, key = { it }, contentType = { "card" }) { i ->
+                val card = shelf.items[i % n]
+                // The titles next to the focused one (or the first, before the row has focus) keep their backdrop
+                // loaded out of sight, so it is on screen from the very frame the title reaches the frame.
+                // Three ahead, so pressing quickly still finds each picture ready.
+                val near by remember(i) { derivedStateOf { if (lastFocused < 0) i - home in 0..1 else i - lastFocused in -1..3 } }
+                ShelfCard(
+                    card,
+                    onOpen,
+                    (if (i == home) Modifier.focusRequester(first) else Modifier)
+                        .onFocusChanged {
+                            if (it.hasFocus) {
+                                moved.intValue = if (lastFocused < 0) 0 else (i - lastFocused).coerceIn(-1, 1)
+                                lastFocused = i
+                                rowState.requestScrollToItem(i)
+                            }
+                        },
+                    moved,
+                    near,
+                    prevUrl = if (n > 1 && i > 0) shelf.items[Math.floorMod(i - 1, n)].let { it.backdropUrl ?: it.posterUrl } else null,
+                    nextUrl = if (n > 1 && i + 1 < count) shelf.items[(i + 1) % n].let { it.backdropUrl ?: it.posterUrl } else null,
+                )
             }
         }
         }
     }
 }
 
-/** Scrolls a row so the focused title's left edge lands on the first slot, [slot] px in from the screen's edge. */
+/**
+ * Centres the focused shelf on the page: its heading, frame and details together, with even space above and below
+ * (Prince, 2026-12-06). While a shelf has focus, the page's own bring-into-view scroll is off and [center] scrolls
+ * instead; elsewhere on the page (carousel, tabs) the usual scrolling applies.
+ */
+class ShelfCentering(private val scroll: ScrollableState) {
+    var owner: Any? = null
+    var viewport: LayoutCoordinates? = null
+
+    suspend fun center(row: LayoutCoordinates?) {
+        val v = viewport ?: return
+        if (row == null || !row.isAttached || !v.isAttached) return
+        val top = v.localPositionOf(row, Offset.Zero).y
+        val delta = top - (v.size.height - row.size.height) / 2f
+        if (kotlin.math.abs(delta) > 1f) scroll.animateScrollBy(delta, tween(ShelfCenterMs, easing = Motion.Ease))
+    }
+}
+
+val LocalShelfCentering = staticCompositionLocalOf<ShelfCentering?> { null }
+
+/** Wraps a page's scrolling column so the shelves in it centre themselves; pass the given modifier to the column. */
 @OptIn(ExperimentalFoundationApi::class)
-private class FirstSlot(private val slot: Float) : BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - slot
+@Composable
+fun CenterShelves(scroll: ScrollableState, content: @Composable (Modifier) -> Unit) {
+    val c = remember(scroll) { ShelfCentering(scroll) }
+    val outer = LocalBringIntoViewSpec.current
+    val spec = remember(c, outer) {
+        object : BringIntoViewSpec {
+            @Suppress("DEPRECATION")
+            override val scrollAnimationSpec get() = outer.scrollAnimationSpec
+            override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) =
+                if (c.owner != null) 0f else outer.calculateScrollDistance(offset, size, containerSize)
+        }
+    }
+    CompositionLocalProvider(LocalBringIntoViewSpec provides spec, LocalShelfCentering provides c) {
+        content(Modifier.onPlaced { c.viewport = it })
+    }
+}
+
+private const val ShelfCenterMs = 320
+
+/** A row never scrolls by itself to show the focused title: [ShelfRow] pins the focused title to the first slot. */
+@OptIn(ExperimentalFoundationApi::class)
+private val PinnedRow = object : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = 0f
 }
 
 /**
- * A title on a shelf (b31). At rest: a 2:3 poster the row's full height. Focused: it turns into a rounded 16:9 card,
- * wider and shorter, showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
+ * A title on a shelf (b31). At rest: a 2:3 poster. Focused: it turns into a rounded 16:9 card of the same height,
+ * showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
  * scrolling never loads a video). Its title, year and length, ratings and synopsis show under it.
  * OK opens the title page, which grows out of this card and keeps the trailer playing.
  *
  * Speed: the width and fades are read in layout and drawing only, so focusing a card never rebuilds the row.
  */
 @Composable
-fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
+fun ShelfCard(
+    card: TitleCard,
+    onOpen: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    moved: IntState? = null,
+    near: Boolean = false,
+    prevUrl: String? = null,
+    nextUrl: String? = null,
+) {
     val f = rememberFocusable()
     val focused = f.focused.value
     val src = rememberOpenSource()
     val open = remember { androidx.compose.animation.core.Animatable(0f) }
-    LaunchedEffect(focused) { open.animateTo(if (focused) 1f else 0f, tween(Motion.CardOpenMs, easing = Motion.Ease)) }
+    // The picture's slide (not the details'): [slide] runs 1 -> 0. It is set to its start in the focus event itself,
+    // so the very first frame already shows the start of the slide; started from an effect, the first frame showed
+    // the end position and then jumped back, which looked like a bounce.
+    var slide by remember { mutableFloatStateOf(0f) }
+    var had by remember { mutableStateOf(false) }
+    // +1 when focus came from the left (pressing right), -1 from the right, 0 on entering the row. Read while drawing.
+    fun dir() = (moved?.intValue ?: 0).toFloat()
+    LaunchedEffect(focused) {
+        if (focused && slide > 0f) {
+            launch {
+                androidx.compose.animation.core.animate(slide, 0f, animationSpec = tween(SlideMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { v, _ -> slide = v }
+            }
+        }
+        open.animateTo(if (focused) 1f else 0f, tween(Motion.CardOpenMs, easing = Motion.Ease))
+    }
     // The trailer only after resting on the card, and never while something covers the page.
     val covered = LocalTrailersPaused.current
     var preview by remember { mutableStateOf(false) }
@@ -309,26 +435,24 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
     var trailerShown by remember { mutableStateOf(false) }
     val minW = Dimens.ShelfCardW
     val maxW = Dimens.ShelfCardOpenW
-    val maxH = Dimens.ShelfRowH
-    val minH = Dimens.ShelfCardH
+    val cardH = Dimens.ShelfRowH
+    val detailsH = Dimens.ShelfDetailsH
     Box(
-        modifier
-            .layout { m, c ->
-                val w = (minW + (maxW - minW) * open.value).roundToPx()
-                val p = m.measure(c.copy(minWidth = w, maxWidth = w))
-                layout(w, p.height) { p.place(0, 0) }
-            }
-            .height(maxH),
+        // The focused frame is the open size from its first frame, with no grow, so the frame in the first slot never
+        // changes size or place as focus moves along the row (Prince, 2026-12-06); only what is inside it changes.
+        // Taller by the details under it, so only the focused row grows. Read in layout only.
+        modifier.layout { m, c ->
+            val on = f.focused.value
+            val w = (if (on) maxW else minW).roundToPx()
+            val h = (if (on) cardH + detailsH else cardH).roundToPx()
+            val p = m.measure(c.copy(minWidth = w, maxWidth = w, minHeight = h, maxHeight = h))
+            layout(w, h) { p.place(0, 0) }
+        },
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                // A poster of the row's full height that turns into a shorter 16:9 card, its details showing under it.
-                .layout { m, c ->
-                    val h = (maxH - (maxH - minH) * open.value).roundToPx()
-                    val p = m.measure(c.copy(minHeight = h, maxHeight = h))
-                    layout(p.width, h) { p.place(0, 0) }
-                }
+                .height(cardH)
                 .focusRing(focused, radius = 12.dp, width = 2.5.dp)
                 .graphicsLayer {
                     shape = CardShape
@@ -337,26 +461,65 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
                 }
                 .background(MedusaColors.Raised)
                 .openSource(src)
-                .tvClick(f) { src.open(card.id, onOpen) },
+                .onFocusChanged { if (it.hasFocus && !had) slide = 1f; had = it.hasFocus }
+            .tvClick(f) { src.open(card.id, onOpen) },
         ) {
-            // The poster fades out as the card opens; the backdrop (loaded only once focused) fades in.
+            // Moving along the row, the old picture morphs into the new one as the new one slides slightly into
+            // place from the side focus came from; the blend and the slide finish together (Prince, 2026-12-06).
+            // The old picture drifts the same small way, so the two stay lined up while they blend. Never from
+            // black: the old picture is underneath until the new one fully covers it. The details do not move.
+            // [slide] runs 1 -> 0 and starts in the focus event itself, so the first frame already shows the start.
+            // Every picture involved is loaded out of sight beforehand (near the focused title).
+            if (focused || near) {
+                // Underneath: the title leaving the frame, the one before when moving right, after when moving left.
+                listOf(prevUrl to 1f, nextUrl to -1f).forEach { (url, side) ->
+                    if (url != null) {
+                        ArtPlaceholder(
+                            null,
+                            url = url,
+                            sizePx = rememberFramePx(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    alpha = if (focused && dir() == side && slide > 0f) 1f else 0f
+                                    scaleX = SlideZoom; scaleY = SlideZoom
+                                    translationX = dir() * (slide - 1f) * SlideDp.toPx()
+                                },
+                        )
+                    }
+                }
+            }
             ArtPlaceholder(
                 card.title,
                 url = card.posterUrl,
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = (1f - open.value) * if (card.watched) 0.4f else 1f
+                        // Focused, the poster sits under the backdrop and moves with it, in case the backdrop is late.
+                        // While moving along the row it stays hidden when there is a backdrop: half see-through under
+                        // the half see-through backdrop, it showed through as a second picture during the blend.
+                        if (focused) {
+                            alpha = if (dir() == 0f) 1f else if (card.backdropUrl != null) 0f else blendIn(slide)
+                            scaleX = SlideZoom; scaleY = SlideZoom
+                            translationX = dir() * slide * SlideDp.toPx()
+                        } else {
+                            alpha = if (card.watched) 0.4f else 1f
+                        }
                         compositingStrategy = CompositingStrategy.ModulateAlpha
                     },
             )
-            if (focused || open.value > 0f) {
+            if (focused || near) {
                 ArtPlaceholder(
                     card.title,
                     url = card.backdropUrl ?: card.posterUrl,
+                    sizePx = rememberFramePx(),
                     modifier = Modifier
                         .fillMaxSize()
-                        .graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                        .graphicsLayer {
+                            alpha = if (!focused) 0f else if (dir() != 0f) blendIn(slide) else 1f
+                            scaleX = SlideZoom; scaleY = SlideZoom
+                            translationX = dir() * slide * SlideDp.toPx()
+                        },
                 )
             }
             if (preview && !covered && card.trailerId != null) {
@@ -398,11 +561,11 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
                 ProgressLine(card.progress, MedusaColors.Accent, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 3.dp, track = Color.White.copy(alpha = 0.25f))
             }
         }
-        // Details under the focused card, in the height its poster gave up, so the row never changes height.
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(Dimens.ShelfDetailsH).padding(top = 8.dp)) {
-            if (focused || open.value > 0f) {
+        // Details under the focused card, below the row's posters.
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(detailsH).padding(top = 8.dp)) {
+            if (focused) {
                 Column(
-                    Modifier.graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
+                    Modifier,
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -419,8 +582,33 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
     }
 }
 
+/** The focused frame's size in pixels: backdrops are loaded ahead and shown at exactly this size. */
+@Composable
+private fun rememberFramePx(): androidx.compose.ui.unit.IntSize {
+    val d = LocalDensity.current
+    return remember(d) { with(d) { androidx.compose.ui.unit.IntSize(Dimens.ShelfCardOpenW.roundToPx(), Dimens.ShelfRowH.roundToPx()) } }
+}
+
+/** How far the pictures drift while the old one morphs into the new one: very slight. */
+private val SlideDp = 14.dp
+
+/** The pictures' zoom in the focused frame, so the drift never shows the frame's edge. */
+private const val SlideZoom = 1.07f
+
+/** How long the morph and slide take. */
+private const val SlideMs = 250
+
+/** The new picture covers the old one in the first part of the slide, so the old one does not linger (Prince). */
+private const val BlendShare = 0.6f
+
+/** The new picture's opacity for a slide position: fully opaque once [BlendShare] of the slide has run. */
+private fun blendIn(slide: Float) = ((1f - slide) / BlendShare).coerceAtMost(1f)
+
 /** How long a card must keep focus before its trailer starts loading. */
 private const val PreviewDelayMs = 2_000L
+
+/** How many copies of a shelf's titles make up its looping row: far more than anyone will scroll through. */
+private const val LoopCopies = 1000
 
 /** Cards across the screen at once (960 dp; one open card plus the posters beside it): about 6. */
 private const val CardsPerScreen = 7
