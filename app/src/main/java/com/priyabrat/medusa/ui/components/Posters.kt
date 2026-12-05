@@ -64,6 +64,7 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -280,6 +281,12 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
     // The direction of the last move along this row, for the slide: +1 right, -1 left, 0 on entering the row.
     val moved = remember { mutableIntStateOf(0) }
     var lastFocused by remember { mutableIntStateOf(-1) }
+    // The posters beside the frame slide along with it (Prince, 2026-12-06). Each move re-lays the row one poster
+    // over at once; [shift] (in poster slots) starts them where they were and runs to 0 with the frame's own slide.
+    // Pressed again mid-slide, it carries on from where the posters are, so they never jump.
+    var shift by remember { mutableFloatStateOf(0f) }
+    var shiftJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    val slotPx = with(LocalDensity.current) { (Dimens.ShelfCardW + Dimens.Gap16).toPx() }
     Column(
         modifier
             .fillMaxWidth()
@@ -324,6 +331,7 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
                 // The titles next to the focused one (or the first, before the row has focus) keep their backdrop
                 // loaded out of sight, so it is on screen from the very frame the title reaches the frame.
                 // Three ahead, so pressing quickly still finds each picture ready.
+                val isFocusedItem by remember(i) { derivedStateOf { i == lastFocused } }
                 val near by remember(i) { derivedStateOf { if (lastFocused < 0) i - home in 0..1 else i - lastFocused in -1..3 } }
                 ShelfCard(
                     card,
@@ -334,12 +342,25 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
                                 moved.intValue = if (lastFocused < 0) 0 else (i - lastFocused).coerceIn(-1, 1)
                                 lastFocused = i
                                 rowState.requestScrollToItem(i)
+                                if (moved.intValue != 0) {
+                                    shift += moved.intValue
+                                    shiftJob?.cancel()
+                                    shiftJob = scope.launch {
+                                        androidx.compose.animation.core.animate(shift, 0f, animationSpec = tween(SlideMs, easing = androidx.compose.animation.core.FastOutSlowInEasing)) { v, _ -> shift = v }
+                                    }
+                                } else {
+                                    shiftJob?.cancel(); shift = 0f
+                                }
                             }
-                        },
+                        }
+                        // The frame stays put and above the sliding posters, which pass behind it.
+                        .zIndex(if (isFocusedItem) 1f else 0f)
+                        .graphicsLayer { if (i != lastFocused) translationX = shift * slotPx },
                     moved,
                     near,
                     prevUrl = if (n > 1 && i > 0) shelf.items[Math.floorMod(i - 1, n)].let { it.backdropUrl ?: it.posterUrl } else null,
                     nextUrl = if (n > 1 && i + 1 < count) shelf.items[(i + 1) % n].let { it.backdropUrl ?: it.posterUrl } else null,
+                    rowShift = { shift },
                 )
             }
         }
@@ -411,6 +432,7 @@ fun ShelfCard(
     near: Boolean = false,
     prevUrl: String? = null,
     nextUrl: String? = null,
+    rowShift: () -> Float = { 0f },
 ) {
     val f = rememberFocusable()
     val focused = f.focused.value
@@ -423,6 +445,9 @@ fun ShelfCard(
     var had by remember { mutableStateOf(false) }
     // +1 when focus came from the left (pressing right), -1 from the right, 0 on entering the row. Read while drawing.
     fun dir() = (moved?.intValue ?: 0).toFloat()
+    // Moving along the row, the picture runs on the row's own slide, so it moves in step with the posters from the
+    // same frame (its own effect started a few frames late). On entering the row it runs on [slide].
+    fun sl() = if (dir() != 0f) kotlin.math.abs(rowShift()).coerceAtMost(1f) else slide
     LaunchedEffect(focused) {
         if (focused && slide > 0f) {
             launch {
@@ -455,6 +480,24 @@ fun ShelfCard(
             layout(w, h) { p.place(0, 0) }
         },
     ) {
+        // While the posters slide, this title's poster carries on from where it stood in the row into the frame,
+        // passing behind it, so it does not vanish from the row the moment it takes focus (Prince, 2026-12-06).
+        if (focused) {
+            ArtPlaceholder(
+                card.title,
+                url = card.posterUrl,
+                modifier = Modifier
+                    .size(minW, cardH)
+                    .graphicsLayer {
+                        val s = rowShift()
+                        val slot = (minW + Dimens.Gap16).toPx()
+                        alpha = if (s != 0f) 1f else 0f
+                        // Moving right it comes from the first poster after the frame, moving left from the one before.
+                        translationX = if (s > 0f) (maxW - minW).toPx() + s * slot else s * slot
+                        shape = CardShape; clip = true
+                    },
+            )
+        }
         Box(
             Modifier
                 .fillMaxWidth()
@@ -487,8 +530,8 @@ fun ShelfCard(
                             modifier = Modifier
                                 .slideRoom()
                                 .graphicsLayer {
-                                    alpha = if (focused && dir() == side && slide > 0f) 1f else 0f
-                                    translationX = dir() * (slide - 1f) * SlideDp.toPx()
+                                    alpha = if (focused && dir() == side && sl() > 0f) 1f else 0f
+                                    translationX = dir() * (sl() - 1f) * SlideDp.toPx()
                                 },
                         )
                     }
@@ -504,8 +547,8 @@ fun ShelfCard(
                         // While moving along the row it stays hidden when there is a backdrop: half see-through under
                         // the half see-through backdrop, it showed through as a second picture during the blend.
                         if (focused) {
-                            alpha = if (dir() == 0f) 1f else if (card.backdropUrl != null) 0f else blendIn(slide)
-                            translationX = dir() * slide * SlideDp.toPx()
+                            alpha = if (dir() == 0f) 1f else if (card.backdropUrl != null) 0f else blendIn(sl())
+                            translationX = dir() * sl() * SlideDp.toPx()
                         } else {
                             alpha = if (card.watched) 0.4f else 1f
                         }
@@ -520,8 +563,8 @@ fun ShelfCard(
                     modifier = Modifier
                         .slideRoom()
                         .graphicsLayer {
-                            alpha = if (!focused) 0f else if (dir() != 0f) blendIn(slide) else 1f
-                            translationX = dir() * slide * SlideDp.toPx()
+                            alpha = if (!focused) 0f else if (dir() != 0f) blendIn(sl()) else 1f
+                            translationX = dir() * sl() * SlideDp.toPx()
                         },
                 )
             }
@@ -570,7 +613,7 @@ fun ShelfCard(
             if (focused) {
                 Column(
                     // The details fade in over the slide, finishing with it (Prince, 2026-12-06).
-                    Modifier.graphicsLayer { alpha = 1f - slide },
+                    Modifier.graphicsLayer { alpha = 1f - sl() },
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
