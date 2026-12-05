@@ -1,7 +1,7 @@
 {
-  "versionCode": 31,
+  "versionCode": 32,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b31.apk",
-  "sha256": "9de09ea3e197c72eb9bd285e425d3ea5ff8ae120c6d4e8d87ed4cf3249b06b41",
-  "notes": "Rows are redesigned with bigger cards, fewer per row. The focused card opens into a wide card with the backdrop and its details below, and plays the trailer after about two seconds. Pressing OK grows that card into a full title page with the trailer still playing, the details and buttons over it, and more details below; this replaces the side panel. Every row starts at its first title. The carousel keeps its size when you move down to the rows. Mark watched has a short animation and turns gold when marked. Streaming service and app icons now come from the Mac library and are kept on the TV."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b32.apk",
+  "sha256": "6a40aeae2072b1b6eab51b0f813a1560d5e8257fd124fe73a59529d28d718f6d",
+  "notes": "Posters on every row are taller and fill the row, so there is no empty space between rows; the focused card turns wide with its details under it in the same height. The focused title stays in the first slot and the titles move through it. The See all button is gone."
 }
