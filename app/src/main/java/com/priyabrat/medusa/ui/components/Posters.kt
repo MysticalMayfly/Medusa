@@ -12,7 +12,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -300,17 +302,21 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
         )
         // The focused title always sits in the first slot, from the very frame it takes focus: the row is pinned to it
         // (requestScrollToItem) instead of scrolling there afterwards, so the highlight never moves.
+        var rowFocused by remember { mutableStateOf(false) }
         CompositionLocalProvider(LocalBringIntoViewSpec provides PinnedRow) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged {
+                    rowFocused = it.hasFocus
                     if (!it.hasFocus) lastFocused = -1
                     if (!it.hasFocus && (rowState.firstVisibleItemIndex != home || rowState.firstVisibleItemScrollOffset > 0)) scope.launch { rowState.scrollToItem(home) }
                 }
                 .focusProperties { onEnter = { if (shelf.items.isNotEmpty()) first.requestFocus() } },
             state = rowState,
-            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 10.dp, bottom = 4.dp),
+            // The heading sits the standard gap above the posters; on the focused row that gap is kept above the focus ring
+            // instead, so the ring does not eat into it (Prince, 2026-12-06).
+            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = ShelfHeadGap + if (rowFocused) RingRoom else 0.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(Dimens.Gap16),
         ) {
             items(count, key = { it }, contentType = { "card" }) { i ->
@@ -479,10 +485,9 @@ fun ShelfCard(
                             url = url,
                             sizePx = rememberFramePx(),
                             modifier = Modifier
-                                .fillMaxSize()
+                                .slideRoom()
                                 .graphicsLayer {
                                     alpha = if (focused && dir() == side && slide > 0f) 1f else 0f
-                                    scaleX = SlideZoom; scaleY = SlideZoom
                                     translationX = dir() * (slide - 1f) * SlideDp.toPx()
                                 },
                         )
@@ -500,7 +505,6 @@ fun ShelfCard(
                         // the half see-through backdrop, it showed through as a second picture during the blend.
                         if (focused) {
                             alpha = if (dir() == 0f) 1f else if (card.backdropUrl != null) 0f else blendIn(slide)
-                            scaleX = SlideZoom; scaleY = SlideZoom
                             translationX = dir() * slide * SlideDp.toPx()
                         } else {
                             alpha = if (card.watched) 0.4f else 1f
@@ -514,10 +518,9 @@ fun ShelfCard(
                     url = card.backdropUrl ?: card.posterUrl,
                     sizePx = rememberFramePx(),
                     modifier = Modifier
-                        .fillMaxSize()
+                        .slideRoom()
                         .graphicsLayer {
                             alpha = if (!focused) 0f else if (dir() != 0f) blendIn(slide) else 1f
-                            scaleX = SlideZoom; scaleY = SlideZoom
                             translationX = dir() * slide * SlideDp.toPx()
                         },
                 )
@@ -562,10 +565,12 @@ fun ShelfCard(
             }
         }
         // Details under the focused card, below the row's posters.
-        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(detailsH).padding(top = 8.dp)) {
+        // The same standard gap below the focus ring as between a heading and its posters (Prince, 2026-12-06).
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(detailsH).padding(top = RingRoom + ShelfHeadGap)) {
             if (focused) {
                 Column(
-                    Modifier,
+                    // The details fade in over the slide, finishing with it (Prince, 2026-12-06).
+                    Modifier.graphicsLayer { alpha = 1f - slide },
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -586,17 +591,26 @@ fun ShelfCard(
 @Composable
 private fun rememberFramePx(): androidx.compose.ui.unit.IntSize {
     val d = LocalDensity.current
-    return remember(d) { with(d) { androidx.compose.ui.unit.IntSize(Dimens.ShelfCardOpenW.roundToPx(), Dimens.ShelfRowH.roundToPx()) } }
+    return remember(d) { with(d) { androidx.compose.ui.unit.IntSize((Dimens.ShelfCardOpenW + SlideDp * 2).roundToPx(), Dimens.ShelfRowH.roundToPx()) } }
 }
 
-/** How far the pictures drift while the old one morphs into the new one: very slight. */
-private val SlideDp = 14.dp
+/**
+ * A sliding picture is drawn [SlideDp] wider than the frame on each side, so when it slides the frame shows more of
+ * the picture instead of the picture's own edge cutting across it (Prince, 2026-12-06).
+ */
+private fun Modifier.slideRoom() = fillMaxHeight().requiredWidth(Dimens.ShelfCardOpenW + SlideDp * 2)
 
-/** The pictures' zoom in the focused frame, so the drift never shows the frame's edge. */
-private const val SlideZoom = 1.07f
+/** How far the pictures drift while the old one morphs into the new one: very slight. */
+private val SlideDp = 10.dp
+
+/** The standard gap between a shelf's heading and its posters. */
+private val ShelfHeadGap = 10.dp
+
+/** How far the focus ring reaches outside the card. */
+private val RingRoom = Dimens.RingOffset + Dimens.RingWidth
 
 /** How long the morph and slide take. */
-private const val SlideMs = 250
+private const val SlideMs = 380
 
 /** The new picture covers the old one in the first part of the slide, so the old one does not linger (Prince). */
 private const val BlendShare = 0.6f

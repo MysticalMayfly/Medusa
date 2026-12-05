@@ -79,8 +79,8 @@ object Dimens {
     // Only the focused row grows by ShelfDetailsH, so the other rows keep no empty space.
     val ShelfRowH = 256.dp           // poster and focused card height
     val ShelfCardW = 171.dp          // 2:3 poster, about 5 across the 960 dp screen
-    val ShelfCardOpenW = 455.dp      // 16:9 at ShelfRowH
-    val ShelfDetailsH = 64.dp        // the focused card's title, line and synopsis, under the row
+    val ShelfCardOpenW = 435.dp      // 17:10 at ShelfRowH: a 16:9 picture has 10 dp spare each side to slide into
+    val ShelfDetailsH = 71.dp        // the focused card's title, line and synopsis, under the row
 
     // posters (Mac: 148 px shelf posters, 150 px min wall column, 2:3)
     val PosterW = 104.dp
