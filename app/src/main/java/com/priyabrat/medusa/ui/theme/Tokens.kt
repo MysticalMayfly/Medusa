@@ -75,10 +75,13 @@ object Dimens {
     val PageHeroHeight = 300.dp
 
     // shelves (b31, Netflix / Prime Video style): bigger posters, fewer per row; the focused one opens to 16:9
-    val ShelfCardW = 128.dp          // about 6 across the 960 dp screen
-    val ShelfCardH = 192.dp          // 2:3
-    val ShelfCardOpenW = 341.dp      // 16:9 at the same height
-    val ShelfDetailsH = 64.dp        // the focused card's title, line and synopsis under it
+    // At rest a poster fills the row's whole height; focused, it turns into a 16:9 card with its details under it,
+    // in the same height, so no row keeps empty space for details it is not showing.
+    val ShelfRowH = 256.dp           // the row's card area: a poster, or a 16:9 card plus its details
+    val ShelfCardW = 171.dp          // 2:3 poster at the row's height, about 5 across the 960 dp screen
+    val ShelfCardH = 192.dp          // the focused 16:9 card's height
+    val ShelfCardOpenW = 341.dp      // 16:9 at ShelfCardH
+    val ShelfDetailsH = 64.dp        // the focused card's title, line and synopsis under it (ShelfRowH - ShelfCardH)
 
     // posters (Mac: 148 px shelf posters, 150 px min wall column, 2:3)
     val PosterW = 104.dp

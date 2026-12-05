@@ -116,7 +116,6 @@ fun HomeScreen(
                 shelf,
                 actions.onOpen,
                 Modifier.rise(),
-                onSeeAll = if (shelf.seeAllLabel != null) ({ actions.onSeeAll(shelf.id) }) else null,
             )
         }
         state.progress?.let { p -> item("progress") { ProgressSection(p, actions.onPlatform, Modifier.rise()) } }

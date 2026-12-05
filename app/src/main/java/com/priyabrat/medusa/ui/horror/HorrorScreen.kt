@@ -57,7 +57,6 @@ fun HorrorScreen(state: HorrorUiState, actions: HorrorActions, header: @Composab
                         shelf,
                         actions.onOpen,
                         Modifier.rise(),
-                        onSeeAll = if (shelf.seeAllLabel != null) ({ actions.onSeeAll(shelf.id) }) else null,
                     )
                 }
             }

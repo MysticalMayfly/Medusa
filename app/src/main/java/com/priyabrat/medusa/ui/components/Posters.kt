@@ -42,6 +42,10 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.layout
+import androidx.compose.foundation.gestures.BringIntoViewSpec
+import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -234,14 +238,15 @@ fun ShelfHeader(title: String, modifier: Modifier = Modifier, count: Int? = null
  * and the focused one opens into a landscape card ([ShelfCard]).
  *
  * No position memory (Prince, 2026-12-05): entering a row always lands on its first title, and a row scrolls back
- * to its start once focus leaves it.
+ * to its start once focus leaves it. Focus stays in the first slot and the titles move through it (Prince, 2026-12-06).
+ * No "See all" (Prince, 2026-12-06).
  *
  * Speed: when the page is about to scroll a shelf into view, Compose builds it ahead of time in the idle gaps
  * between frames; prefetching a whole screen width of cards moves that work out of the scroll.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifier, onSeeAll: (() -> Unit)? = null) {
+fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifier) {
     val rowState = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = CardsPerScreen) })
     val first = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -251,28 +256,37 @@ fun ShelfRow(shelf: Shelf, onOpen: (String) -> Unit, modifier: Modifier = Modifi
             Modifier.padding(horizontal = Dimens.SafeH),
             count = shelf.count,
             dotArgb = shelf.dotArgb,
-            seeAll = shelf.seeAllLabel,
-            onSeeAll = onSeeAll,
         )
+        // The focused title always sits in the first slot: the row scrolls the titles through it.
+        val firstSlot = with(LocalDensity.current) { Dimens.SafeH.toPx() }
+        val spec = remember(firstSlot) { FirstSlot(firstSlot) }
+        CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
         LazyRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .onFocusChanged { if (!it.hasFocus && (rowState.firstVisibleItemIndex > 0 || rowState.firstVisibleItemScrollOffset > 0)) scope.launch { rowState.scrollToItem(0) } }
                 .focusProperties { onEnter = { if (shelf.items.isNotEmpty()) first.requestFocus() } },
             state = rowState,
-            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 12.dp, bottom = 4.dp),
+            contentPadding = PaddingValues(start = Dimens.SafeH, end = Dimens.SafeH, top = 10.dp, bottom = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(Dimens.Gap16),
         ) {
             itemsIndexed(shelf.items, key = { _, it -> it.id }, contentType = { _, _ -> "card" }) { i, card ->
                 ShelfCard(card, onOpen, if (i == 0) Modifier.focusRequester(first) else Modifier)
             }
         }
+        }
     }
 }
 
+/** Scrolls a row so the focused title's left edge lands on the first slot, [slot] px in from the screen's edge. */
+@OptIn(ExperimentalFoundationApi::class)
+private class FirstSlot(private val slot: Float) : BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - slot
+}
+
 /**
- * A title on a shelf (b31). At rest: a 2:3 poster. Focused: the card opens sideways into a rounded 16:9 card at the
- * same height, showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
+ * A title on a shelf (b31). At rest: a 2:3 poster the row's full height. Focused: it turns into a rounded 16:9 card,
+ * wider and shorter, showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
  * scrolling never loads a video). Its title, year and length, ratings and synopsis show under it.
  * OK opens the title page, which grows out of this card and keeps the trailer playing.
  *
@@ -295,17 +309,26 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
     var trailerShown by remember { mutableStateOf(false) }
     val minW = Dimens.ShelfCardW
     val maxW = Dimens.ShelfCardOpenW
-    Column(
-        modifier.layout { m, c ->
-            val w = (minW + (maxW - minW) * open.value).roundToPx()
-            val p = m.measure(c.copy(minWidth = w, maxWidth = w))
-            layout(w, p.height) { p.place(0, 0) }
-        },
+    val maxH = Dimens.ShelfRowH
+    val minH = Dimens.ShelfCardH
+    Box(
+        modifier
+            .layout { m, c ->
+                val w = (minW + (maxW - minW) * open.value).roundToPx()
+                val p = m.measure(c.copy(minWidth = w, maxWidth = w))
+                layout(w, p.height) { p.place(0, 0) }
+            }
+            .height(maxH),
     ) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(Dimens.ShelfCardH)
+                // A poster of the row's full height that turns into a shorter 16:9 card, its details showing under it.
+                .layout { m, c ->
+                    val h = (maxH - (maxH - minH) * open.value).roundToPx()
+                    val p = m.measure(c.copy(minHeight = h, maxHeight = h))
+                    layout(p.width, h) { p.place(0, 0) }
+                }
                 .focusRing(focused, radius = 12.dp, width = 2.5.dp)
                 .graphicsLayer {
                     shape = CardShape
@@ -375,8 +398,8 @@ fun ShelfCard(card: TitleCard, onOpen: (String) -> Unit, modifier: Modifier = Mo
                 ProgressLine(card.progress, MedusaColors.Accent, Modifier.align(Alignment.BottomCenter).fillMaxWidth(), height = 3.dp, track = Color.White.copy(alpha = 0.25f))
             }
         }
-        // Details under the focused card; the space is kept under every card so the row never changes height.
-        Box(Modifier.fillMaxWidth().height(Dimens.ShelfDetailsH).padding(top = 8.dp)) {
+        // Details under the focused card, in the height its poster gave up, so the row never changes height.
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(Dimens.ShelfDetailsH).padding(top = 8.dp)) {
             if (focused || open.value > 0f) {
                 Column(
                     Modifier.graphicsLayer { alpha = open.value; compositingStrategy = CompositingStrategy.ModulateAlpha },
