@@ -1,7 +1,7 @@
 {
-  "versionCode": 34,
+  "versionCode": 35,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b34.apk",
-  "sha256": "fd0a32c949cde028eccd42fcde2df67177df198ead45f797ef418a31bfebb789",
-  "notes": "The focused frame is 17:10 and pictures show at their normal size, without zoom. Moving between titles, the picture slides a little less and a little slower, the old picture no longer shows a cut edge, and the details fade in and finish with the slide. The gaps between a shelf's heading and the focused frame, and between the frame and its details, match the gap on every other shelf."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b35.apk",
+  "sha256": "f26bcbd2368dee3b45a4c359a4c3cc1f176eaf8dacd27439c14d75892f076244",
+  "notes": "The posters beside the focused frame now slide along with each move instead of jumping: the next title slides in behind the frame, and the rest of the row follows. The frame's picture and details move in step with them."
 }
