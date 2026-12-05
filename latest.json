@@ -1,7 +1,7 @@
 {
-  "versionCode": 35,
+  "versionCode": 36,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b35.apk",
-  "sha256": "f26bcbd2368dee3b45a4c359a4c3cc1f176eaf8dacd27439c14d75892f076244",
-  "notes": "The posters beside the focused frame now slide along with each move instead of jumping: the next title slides in behind the frame, and the rest of the row follows. The frame's picture and details move in step with them."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b36.apk",
+  "sha256": "bb45181c6fcac165ecc163bf31485fe0aead09ce61d644bf3a5b864fc98174eb",
+  "notes": "Posters and backdrops are kept on the TV: the image store grows to 1 GB (at most a quarter of free space), and a minute after launch Medusa quietly downloads every title's poster and backdrop, four at a time. Pictures then open from storage instead of the internet, even offline."
 }
