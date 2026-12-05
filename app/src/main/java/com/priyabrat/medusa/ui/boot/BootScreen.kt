@@ -11,15 +11,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -41,11 +42,15 @@ import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -280,24 +285,56 @@ private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
 
 @Composable
 private fun Wordmark(t: () -> Float) {
-    // boot-word: fades in, letter spacing .9em -> .42em, blur 6 px -> 0 (only this Text recomposes, for 1.6 s)
-    val spacing by remember { derivedStateOf { lerp(0.9f, 0.42f, seg(t(), 1100, 1600, EaseOut)) } }
-    Text(
-        text = "MEDUSA",
-        style = TextStyle(
-            fontFamily = Bricolage, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp,
-            letterSpacing = spacing.em, color = Boot.word, textAlign = TextAlign.Center,
-            shadow = androidx.compose.ui.graphics.Shadow(Color(0x59D4AA48), blurRadius = 16f),
-        ),
-        modifier = Modifier.graphicsLayer {
-            val p = seg(t(), 1100, 1600, EaseOut)
-            alpha = p
-            // margin-right: -spacing, so the letters stay centred
-            translationX = spacing * 20.sp.toPx() / 2
-            val blur = 4.dp.toPx() * (1f - p)
+    // boot-word: fades in, letter spacing .9em -> .42em, blur 6 px -> 0.
+    // The letters are laid out once at the final spacing and slid in on the GPU. Animating letterSpacing
+    // re-laid the word out every frame, which snapped letters to whole pixels and made it shimmy.
+    // The gold glow (text-shadow 0 0 16px) is a blurred gold copy behind the letters: a Text shadow is
+    // clipped to each letter's box, which showed as six faint rectangles.
+    // Each copy blurs as one layer padded past its edges, so neither the slide nor the blur is cut off.
+    val pad = 48.dp // covers the widest slide (24 sp each side) plus the glow's spread
+    Box {
+        WordLetters(t, Color(0x59D4AA48), Modifier.overhang(pad).graphicsLayer {
+            renderEffect = BlurEffect(16f, 16f, TileMode.Decal) // same 16 px as the old Text shadow
+        }.padding(pad))
+        WordLetters(t, Boot.word, Modifier.overhang(pad).graphicsLayer {
+            val blur = 4.dp.toPx() * (1f - seg(t(), 1100, 1600, EaseOut))
             renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
-        },
+        }.padding(pad))
+    }
+}
+
+/** The six letters at their final spacing; each slides on the GPU while the gap closes. */
+@Composable
+private fun WordLetters(t: () -> Float, color: Color, modifier: Modifier = Modifier) {
+    val style = TextStyle(fontFamily = Bricolage, fontWeight = FontWeight.ExtraBold, fontSize = 20.sp, color = color)
+    val gap = with(LocalDensity.current) { (20.sp * 0.42f).toDp() }
+    val letters = "MEDUSA"
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        letters.forEachIndexed { i, ch ->
+            Text(
+                text = ch.toString(),
+                style = style,
+                modifier = Modifier.graphicsLayer {
+                    val p = seg(t(), 1100, 1600, EaseOut)
+                    alpha = p
+                    // Extra spacing still to close, spread evenly about the word's centre
+                    translationX = lerp(0.9f, 0.42f, p).minus(0.42f) * 20.sp.toPx() * (i - (letters.length - 1) / 2f)
+                },
+            )
+        }
+    }
+}
+
+/** Lets padded content spill [pad] past every edge without taking up layout space. */
+private fun Modifier.overhang(pad: Dp) = layout { measurable, constraints ->
+    val px = pad.roundToPx()
+    val p = measurable.measure(
+        Constraints(
+            maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + 2 * px else Constraints.Infinity,
+            maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + 2 * px else Constraints.Infinity,
+        ),
     )
+    layout(p.width - 2 * px, p.height - 2 * px) { p.place(-px, -px) }
 }
 
 @Composable

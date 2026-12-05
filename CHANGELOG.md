@@ -8,6 +8,7 @@ If that build is then not published, remove its row.
 
 | Build | Version | Date | APK | Changes |
 |---|---|---|---|---|
+| b30 | 1.3 | 2026-12-05 | `medusa-1.3-b30.apk` | On the top bar the carousel is 800 pixels tall; with a trailer playing it grows to 924 pixels. The first row always starts where the carousel ends, so it moves down as the carousel grows. The title and buttons stay at the carousel's bottom left. Universes is now Franchises, between Horror and More. The Medusa icon has no glow, and pressing it five times opens a new page (blank for now). The loading screen title slides in smoothly without shaking, and carousel titles no longer flash while changing. |
 | b29 | 1.3 | 2026-11-30 | `medusa-1.3-b29.apk` | Google account profiles sync watched, interested and episode progress with the Mac. The catalogue and pending changes remain available offline. |
 | b28 | 1.3 | 2026-11-27 | `medusa-1.3-b28.apk` | Account sessions renew automatically. Watched, interested and progress changes sync with your account, with offline changes retried when the connection returns. |
 | b27 | 1.3 | 2026-11-27 | `medusa-1.3-b27.apk` | The carousel trailer plays in the top 800 pixels instead of the full screen, and the page below moves up to meet it, on every page with a carousel. The Medusa icon is the leftmost stop in the top bar, with a soft glow when selected (OK opens Home). The year, dot and runtime or seasons have narrow spaces between them. |

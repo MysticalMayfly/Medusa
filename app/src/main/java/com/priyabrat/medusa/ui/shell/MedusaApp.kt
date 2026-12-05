@@ -63,6 +63,8 @@ sealed interface Screen {
     data class Universe(val id: String) : Screen
     data object Search : Screen
     data object Settings : Screen
+    /** Opened by five presses on the Medusa mark. Blank for now; designed later (Prince, 2026-12-05). */
+    data object Blank : Screen
     data object Profiles : Screen
     data class Profile(val id: String) : Screen
 }
@@ -245,6 +247,7 @@ fun MedusaApp(
                     // and writing the older query back into the field threw away every letter after the first.
                     SearchScreen(state.copy(query = query), onQuery = { query = it }, onOpen = open, header = header, fieldFocus = searchField)
                 }
+                Screen.Blank -> header()
                 Screen.Settings -> SettingsScreen(settings, onUpdateButton, onImportButton, { Session.askedWho = false; onQuit() }, header, settingsButton)
                 Screen.Profiles -> WhoIsWatchingScreen(
                     profiles,
@@ -298,6 +301,7 @@ fun MedusaApp(
                         .offset { androidx.compose.ui.unit.IntOffset(0, anchor.offsetY.toInt()) }
                         .onFocusChanged { inHeader.value = it.hasFocus },
                     dip = { barDip.value },
+                    onMarkTaps = { go(Screen.Blank) },
                 )
             }
             toast.Host()
@@ -340,6 +344,7 @@ fun MedusaApp(
             is Screen.Top, is Screen.Universe -> if (!inHeader.value) headerFocus.tabs.requestWhenReady()
             Screen.Search -> searchField.requestWhenReady()
             Screen.Settings -> settingsButton.requestWhenReady()
+            Screen.Blank -> if (!inHeader.value) headerFocus.tabs.requestWhenReady()
             Screen.Profiles -> Unit                       // the picker focuses its first profile itself
             is Screen.Profile -> Unit                     // the page focuses its first button itself
         }

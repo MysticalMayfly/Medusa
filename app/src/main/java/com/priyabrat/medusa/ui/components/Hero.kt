@@ -92,7 +92,7 @@ private val heroTints = listOf(Color(0xFF1B1A26), Color(0xFF231719), Color(0xFF1
  * The carousel ("Tonight's pick", tonight.css .tn-hero): full-bleed backdrop with a slow 18 s zoom,
  * title, meta, ratings, synopsis and the buttons Watch now, Interested, More info, Seen it.
  * A still stays 8 s, then the next pick fades in; it waits while focus is inside the carousel.
- * Trailers play only while focus is inside; then the carousel takes the trailer's height (TRAILER_H).
+ * Trailers play only while focus is inside; then the carousel grows from REST_H to the trailer's height (TRAILER_H).
  * Left and right on Watch now page it; Left on Interested goes back, Right on Seen it forward.
  *
  * Trailers (stage 1 milestone 6) will play behind the pick here; [HeroPick.trailerId] is the hook.
@@ -188,8 +188,9 @@ fun HeroCarousel(
         remember { mutableFloatStateOf(1f) }
     }
 
-    // With focus inside, the carousel takes the trailer's height (Prince, 2026-11-27: it used to grow to the full
-    // screen), so the page below moves up to meet it. Every page's carousel (Home, Movies, TV shows, Horror) is this one.
+    // Prince, 2026-12-05: the carousel is [height] (REST_H) tall on the top bar and grows to TRAILER_H with focus
+    // inside. The first shelf starts right where the carousel ends, so it moves down as the carousel grows. The text
+    // and buttons stay on the carousel's bottom-left. Every page's carousel (Home, Movies, TV shows, Horror) is this one.
     val grown by androidx.compose.animation.core.animateDpAsState(
         if (focusInside) TRAILER_H else height, tween(Motion.ColorMs * 2), label = "heroHeight",
     )
@@ -235,8 +236,7 @@ fun HeroCarousel(
             }
         }
         // The trailer sits outside that cached layer: video frames must not repaint the backdrop under them.
-        // Prince, 2026-11-27: the player is TRAILER_H tall (800 px on the 1080p TV), not the full screen, centred
-        // TRAILER_H / 2 from the top. The video fills the width at 16:9; its top and bottom are cropped.
+        // The player is TRAILER_H tall (924 px on the 1080p TV; Prince, 2026-12-05), not the full screen. The video fills the width at 16:9; its top and bottom are cropped.
         if (trailerId != null) {
             key(pick.id) {
                 TrailerLayer(
@@ -305,9 +305,13 @@ fun HeroCarousel(
                     transitionSpec = { slideFade() },
                     contentAlignment = Alignment.BottomStart,
                     label = "heroText",
+                    // The fade draws the text through an alpha layer that is only as wide as this block, so the block is
+                    // as wide as the longest title: otherwise a title wider than the column was cut at the column's
+                    // edge while fading and its end popped in afterwards. The other lines keep the column width.
+                    modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).widthIn(max = TITLE_MAX_W),
                 ) { pick ->
                     Column(verticalArrangement = Arrangement.spacedBy(Dimens.Gap8)) {
-                        if (pick.eyebrow.isNotEmpty()) Text(pick.eyebrow.uppercase(), style = MedusaType.Eyebrow, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        if (pick.eyebrow.isNotEmpty()) Text(pick.eyebrow.uppercase(), style = MedusaType.Eyebrow, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = Dimens.HeroInfoMaxW))
                         // One line at one size, so every slide lines up. Prince, 2026-11-27: up to 22 characters (spaces
                         // count) show in full, so the title may run wider than the text column, up to the poster; longer
                         // titles stop at 22 and end with an ellipsis.
@@ -316,7 +320,7 @@ fun HeroCarousel(
                             style = MedusaType.HeroTitle, maxLines = 1, overflow = TextOverflow.Ellipsis, softWrap = false,
                             modifier = Modifier.wrapContentWidth(Alignment.Start, unbounded = true).widthIn(max = TITLE_MAX_W),
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Gap10)) {
+                        Row(Modifier.widthIn(max = Dimens.HeroInfoMaxW), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Gap10)) {
                             // Year · runtime (or seasons): the dot is drawn in the proportional font (the mono font's dot and
                             // spaces are a full character wide each). Prince, 2026-11-27: a visible gap each side of the dot,
                             // narrower than the mono font's full space (b23) and wider than b24's.
@@ -344,6 +348,7 @@ fun HeroCarousel(
                         Text(
                             pick.overview, style = MedusaType.Body, minLines = 2, maxLines = 2, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier
+                                .widthIn(max = Dimens.HeroInfoMaxW)
                                 .graphicsLayer { alpha = 1f - quietness; clip = true }
                                 .layout { m, c ->
                                     val p = m.measure(c)
@@ -435,7 +440,8 @@ private fun slideFade() = androidx.compose.animation.ContentTransform(
 
 private const val TITLE_MAX_CHARS = 22
 private val META_DOT_GAP = 5.dp    // each side of the year · runtime dot
-private val TRAILER_H = 400.dp     // the trailer player's height: 800 px at 320 dpi
+private val TRAILER_H = 462.dp     // with focus inside (trailer playing): 924 px at 320 dpi
+private val REST_H = 400.dp        // on the top bar (pictures turning): 800 px at 320 dpi
 private val TITLE_MAX_W = 700.dp   // from the left margin to just short of the poster on a 960 dp wide screen
 
 private const val TRAILER_PLAYING = 0
@@ -445,14 +451,9 @@ private const val TRAILER_FAILED = 2
 /** Set by the carousel while it has focus; the shell shrinks and fades the top bar then. */
 val LocalHeroFocus = androidx.compose.runtime.staticCompositionLocalOf<androidx.compose.runtime.MutableState<Boolean>?> { null }
 
-/**
- * The carousel's height at rest: it fills the screen except for a strip at the bottom, where the first shelf's
- * title and the top edge of its pictures show.
- */
+/** The carousel's height at rest (on the top bar); the first shelf peeks in under it. */
 @Composable
-fun heroRestHeight(): Dp = (androidx.compose.ui.platform.LocalConfiguration.current.screenHeightDp - PEEK_DP).dp
-
-private const val PEEK_DP = 78
+fun heroRestHeight(): Dp = REST_H
 
 /** Turns a button's scroll request into one for the whole carousel (see [HeroCarousel]). */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

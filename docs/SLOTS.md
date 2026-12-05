@@ -117,12 +117,12 @@ Horror year walls are the horror films of each of the last six years, best revie
 | `horror.wall.where[]` | Anywhere, free, services, rent only | | filter[] | | `HorrorWall.whereChips` | |
 | `horror.wall.items[]` | The wall | | card[] | | `HorrorWall.items` | |
 
-## Universes
+## Universes (shown as Franchises)
 
 | Slot ID | What it shows | Example | Type | Must match | State field | Source |
 |---|---|---|---|---|---|---|
-| `universes.eyebrow` | Small heading | Universes | text | | `UniversesUiState.eyebrow` | |
-| `universes.headline` | Count line | 56 universes, 56 of 272 seen | text | sum of tiles | `UniversesUiState.headline` | |
+| `universes.eyebrow` | Small heading | Franchises | text | | `UniversesUiState.eyebrow` | |
+| `universes.headline` | Count line | 56 franchises, 56 of 272 seen | text | sum of tiles | `UniversesUiState.headline` | |
 | `universes.intro` | Line under it | | text | | `UniversesUiState.intro` | |
 | `universes.group[].title` / `.count` / `.note` | Group heading | Keep going 8 | | | `UniverseGroup.*` | |
 | `universes.group[].tile[].id` / `.name` | Tile | Ring | | `universe.name` | `UniverseTile.id`, `.name` | |

@@ -237,8 +237,8 @@ class FakeMedusaRepository : MedusaRepository {
             tintArgb = platforms[n % platforms.size].argb,
         )
         UniversesUiState(
-            eyebrow = "Universes",
-            headline = "00 universes, 00 of 000 seen",
+            eyebrow = "Franchises",
+            headline = "00 franchises, 00 of 000 seen",
             intro = "Pick one to see every film in order, with what’s next and where it streams.",
             groups = listOf(
                 UniverseGroup("Keep going", 4, "You’ve started these. The next film is waiting.", (1..4).map { tile(it, 1, 3) }),

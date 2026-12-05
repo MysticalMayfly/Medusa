@@ -20,7 +20,7 @@
     <string name="tab_shows">TV shows</string>
     <string name="tab_horror">Horror</string>
     <string name="tab_more">More</string>
-    <string name="tab_universes">Universes</string>
+    <string name="tab_universes">Franchises</string>
 
     <!-- Screens -->
     <string name="settings">Settings</string>
@@ -29,7 +29,7 @@
     <string name="search_hint">Search titles</string>
     <string name="watch_now">Watch now</string>
     <string name="unwatched_only">Unwatched only</string>
-    <string name="all_universes">All universes</string>
+    <string name="all_universes">All franchises</string>
     <string name="up_next">Up next</string>
     <string name="mark_watched">Mark watched</string>
     <string name="details">Details</string>

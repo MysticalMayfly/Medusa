@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -28,8 +29,6 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -55,7 +54,7 @@ import com.priyabrat.medusa.ui.theme.MedusaColors
 import com.priyabrat.medusa.ui.theme.MedusaType
 import com.priyabrat.medusa.ui.theme.Shapes
 
-/** Tab labels in the Mac order: Home · Movies · TV shows · Horror · More · Universes. */
+/** Tab labels: Home · Movies · TV shows · Horror · Franchises · More (Prince, 2026-12-05: Universes became Franchises, before More). */
 @Composable
 fun tabLabel(tab: Tab): String = stringResource(
     when (tab) {
@@ -101,6 +100,8 @@ fun AppHeader(
     down: FocusRequester? = null,
     /** 0 = full size, 1 = shrunk and faded (the carousel has focus). Read only while drawing. */
     dip: () -> Float = { 0f },
+    /** Five presses in a row on the Medusa mark. */
+    onMarkTaps: () -> Unit = {},
 ) {
     Row(
         modifier
@@ -131,30 +132,24 @@ fun AppHeader(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Dimens.Gap10),
         ) {
-            // The mark is the bar's leftmost focus stop (left from the first tab). OK opens Home. Focused, a soft
-            // white glow spreads behind it (Prince, 2026-11-27).
+            // The mark is the bar's leftmost focus stop (left from the first tab). OK opens Home; five presses in a row
+            // (each within MARK_TAPS_MS of the last) open the blank page (Prince, 2026-12-05: no glow behind it).
             val mark = rememberFocusable()
+            var taps by remember { mutableIntStateOf(0) }
+            var lastTap by remember { mutableLongStateOf(0L) }
             Image(
                 painter = painterResource(R.drawable.medusa_mark),
                 contentDescription = stringResource(R.string.app_name),
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .size(Dimens.Logo)
-                    .drawBehind {
-                        if (mark.focused.value) drawCircle(
-                            Brush.radialGradient(
-                                // The mark covers the inner half; the glow shows from its edge outwards.
-                                0.45f to MedusaColors.Fg.copy(alpha = 0.42f),
-                                0.7f to MedusaColors.Fg.copy(alpha = 0.14f),
-                                1f to Color.Transparent,
-                                center = center,
-                                radius = size.minDimension * MARK_GLOW,
-                            ),
-                            radius = size.minDimension * MARK_GLOW,
-                        )
-                    }
                     .then(if (down != null) Modifier.focusProperties { this.down = down } else Modifier)
-                    .tvClick(mark) { onTab(Tab.Home) },
+                    .tvClick(mark) {
+                        val now = System.currentTimeMillis()
+                        taps = if (now - lastTap <= MARK_TAPS_MS) taps + 1 else 1
+                        lastTap = now
+                        if (taps >= MARK_TAPS) { taps = 0; onMarkTaps() } else onTab(Tab.Home)
+                    },
             )
             TabBar(current, onTab, focus.tabs, down)
         }
@@ -188,8 +183,9 @@ fun AppHeader(
 private const val BAR_SHRINK = 0.1f
 private const val BAR_FADE = 0.55f
 
-/** The focused mark's glow reaches this many times the mark's size from its centre. */
-private const val MARK_GLOW = 1f
+/** Presses on the Medusa mark that open the blank page, each within this long of the one before. */
+private const val MARK_TAPS = 5
+private const val MARK_TAPS_MS = 1_500L
 
 /**
  * The tabs as a single focus target. Left and right move the pill one tab and open it at once, so every press

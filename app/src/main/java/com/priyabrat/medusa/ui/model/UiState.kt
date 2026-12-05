@@ -6,7 +6,7 @@ package com.priyabrat.medusa.ui.model
  * Colours are ARGB longs (e.g. 0xFFFF5D73) so this package stays free of Android/Compose types.
  */
 
-enum class Tab { Home, Movies, Shows, Horror, More, Universes }
+enum class Tab { Home, Movies, Shows, Horror, Universes, More }
 
 enum class RatingKind { Imdb, RtFresh, RtRotten, Star }
 

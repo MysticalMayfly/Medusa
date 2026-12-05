@@ -711,8 +711,8 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
         ).filter { it.third.isNotEmpty() }
         val withFilms = all.filter { it.films.isNotEmpty() }
         return UniversesUiState(
-            eyebrow = "Universes",
-            headline = "${withFilms.size} universes, ${all.sumOf { it.seen }} of ${all.sumOf { it.out.size }} seen",
+            eyebrow = "Franchises",
+            headline = "${withFilms.size} franchises, ${all.sumOf { it.seen }} of ${all.sumOf { it.out.size }} seen",
             intro = "Pick one to see every film in order, with what’s next and where it streams.",
             groups = groups.map { (title, note, list) -> UniverseGroup(title, list.size, note, list.map(::tile)) },
         )
