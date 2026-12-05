@@ -1,7 +1,7 @@
 {
-  "versionCode": 33,
+  "versionCode": 34,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b33.apk",
-  "sha256": "2ea9bfb741002c7705126c93ab8603260eea9b16b7747647ff8b0e1a72913805",
-  "notes": "The highlighted frame stays fixed in the first slot and keeps its size; titles move through it. The details sit below the full-height card. Moving between titles, the old picture blends quickly into the new one as it slides slightly into place, with no dark frames or flashes. The focused row is centred on screen, with even space above and below. Rows loop: right from the last title goes to the first, left from the first goes to the last."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b34.apk",
+  "sha256": "fd0a32c949cde028eccd42fcde2df67177df198ead45f797ef418a31bfebb789",
+  "notes": "The focused frame is 17:10 and pictures show at their normal size, without zoom. Moving between titles, the picture slides a little less and a little slower, the old picture no longer shows a cut edge, and the details fade in and finish with the slide. The gaps between a shelf's heading and the focused frame, and between the frame and its details, match the gap on every other shelf."
 }
