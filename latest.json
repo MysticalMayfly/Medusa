@@ -1,7 +1,7 @@
 {
-  "versionCode": 32,
+  "versionCode": 33,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b32.apk",
-  "sha256": "6a40aeae2072b1b6eab51b0f813a1560d5e8257fd124fe73a59529d28d718f6d",
-  "notes": "Posters on every row are taller and fill the row, so there is no empty space between rows; the focused card turns wide with its details under it in the same height. The focused title stays in the first slot and the titles move through it. The See all button is gone."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b33.apk",
+  "sha256": "2ea9bfb741002c7705126c93ab8603260eea9b16b7747647ff8b0e1a72913805",
+  "notes": "The highlighted frame stays fixed in the first slot and keeps its size; titles move through it. The details sit below the full-height card. Moving between titles, the old picture blends quickly into the new one as it slides slightly into place, with no dark frames or flashes. The focused row is centred on screen, with even space above and below. Rows loop: right from the last title goes to the first, left from the first goes to the last."
 }
