@@ -74,14 +74,14 @@ fun TrailerLayer(
     modifier: Modifier = Modifier,
     onShown: (Boolean) -> Unit = {},
 ) {
-    val context = LocalContext.current
     val ended by rememberUpdatedState(onEnded)
     val failed by rememberUpdatedState(onFailed)
     val isPaused by rememberUpdatedState(paused)
 
     // One player for the whole app (SharedTrailerPlayer): this layer only borrows it, so focusing the carousel or
     // paging to the next pick no longer builds a new WebView (that stalled the TV for 130 to 170 ms).
-    val view = remember { SharedTrailerPlayer.warmUp(context) }
+    // Not built yet (it is built once Home is up and the remote is idle): show nothing until it is.
+    val view = SharedTrailerPlayer.current ?: return
     val player = SharedTrailerPlayer.player
     // Hand-off (v1.3.31): opening a title whose trailer is already showing (a shelf card, the carousel) keeps that video
     // playing into the title page instead of starting it again. The giving layer neither pauses nor hides it.
@@ -132,6 +132,8 @@ fun TrailerLayer(
         alpha.snapTo(0f); second = 0f; duration = 0f; playingSince = -1f
         p.mute(); p.setVolume(0)
         delay(TrailerTiming.START_AT_MS)
+        // Then wait for 2 s with no key pressed anywhere (Prince, 2026-12-08), and a gap after the last trailer.
+        com.priyabrat.medusa.Quiet.await(TrailerTiming.START_AT_MS)
         val gap = SharedTrailerPlayer.stoppedAt + TrailerTiming.RESTART_GAP_MS - android.os.SystemClock.uptimeMillis()
         if (gap > 0) delay(gap)
         // The same video as last time (focus came back): play it from the start in the decoder that is already set
@@ -207,7 +209,9 @@ fun TrailerLayer(
  * 5 s in, so the player is ready before Home shows. It lives until the activity is destroyed.
  */
 object SharedTrailerPlayer {
-    private var view: YouTubePlayerView? = null
+    private var view: YouTubePlayerView? by mutableStateOf(null)
+    /** The player once built (see [warmUp]), or null before. */
+    val current: YouTubePlayerView? get() = view
     var player by mutableStateOf<YouTubePlayer?>(null)
         private set
     /** The video whose picture is showing right now, or null. */

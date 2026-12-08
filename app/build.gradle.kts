@@ -21,7 +21,7 @@ val supabaseProps = Properties().apply {
 }
 
 /** The release version, written as v1.3.40 everywhere (Prince, 2026-12-08). Raise it by one for every release. */
-val MEDUSA_VERSION = "1.3.40"
+val MEDUSA_VERSION = "1.3.41"
 
 android {
     namespace = "com.priyabrat.medusa"

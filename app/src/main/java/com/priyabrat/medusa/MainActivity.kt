@@ -135,6 +135,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
             buttonLabel = getString(R.string.btn_check),
             importLabel = getString(R.string.btn_import),
         )
+        // Cached icons are read from storage at once (cheap); fetching new ones waits for a quiet moment (watchCatalogue).
         lifecycleScope.launch { runCatching { com.priyabrat.medusa.data.library.IconStore.loadCached(applicationContext) } }
         lifecycleScope.launch {
             val lib = withContext(Dispatchers.IO) { libraryStore.loadCatalogue() }
@@ -159,14 +160,20 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
                         onGoogleSignOut = ::signOutOfGoogle,
                         onGuest = { done -> lifecycleScope.launch { repository.useGuestProfile(); done() } },
                     )
-                    if (booting) BootScreen(showApp = { appShown = true }, onDone = { booting = false; introPlayed = true })
+                    if (booting) BootScreen(showApp = { appShown = true }, onDone = {
+                        booting = false; introPlayed = true
+                        Quiet.homeShownAt = android.os.SystemClock.uptimeMillis()
+                        // The trailer player is built once, after Home appeared and nobody is pressing the remote.
+                        lifecycleScope.launch { Quiet.job { com.priyabrat.medusa.ui.components.SharedTrailerPlayer.warmUp(this@MainActivity) } }
+                    })
+                    else if (Quiet.homeShownAt == 0L) androidx.compose.runtime.SideEffect { Quiet.homeShownAt = android.os.SystemClock.uptimeMillis() }
                     if (signInVisible) TvSignInDialog(signInChallenge) { signInJob?.cancel(); signInVisible = false }
                 }
             }
         }
 
-        // Quiet check on launch; installing still needs a button press
-        if (savedInstanceState == null) updater.check()
+        // Check for an update once things are quiet after Home appeared; installing still needs a button press.
+        if (savedInstanceState == null) lifecycleScope.launch { Quiet.job { updater.check() } }
     }
 
     /** Add or restore a Google account, or link an already-migrated legacy profile. */
@@ -227,6 +234,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         if (uid == null) return
         // Icons are published next to the catalogue (meta/icons); fetched only when their revision changed.
         lifecycleScope.launch {
+            Quiet.await()
             runCatching { com.priyabrat.medusa.data.library.IconStore.refresh(applicationContext, accounts.firestore(uid)) }
                 .onFailure { android.util.Log.d("MedusaIcons", "refresh failed: ${it.message}") }
         }
@@ -251,6 +259,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         val before = settings.libraryStatus
         settings = settings.copy(importEnabled = false, libraryStatus = getString(R.string.import_looking))
         catalogueJob = lifecycleScope.launch {
+            Quiet.await() // catalogue checks wait until the loading screen is gone and the remote is idle
             val line = runCatching {
                 val uid = catalogueUid ?: error("Sign in to refresh the catalogue")
                 val source = FirebaseCatalogue(applicationContext, accounts.firestore(uid))
@@ -288,7 +297,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     private var bootActive = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        ImagePrefetch.lastInputAt = android.os.SystemClock.uptimeMillis()
+        Quiet.lastInputAt = android.os.SystemClock.uptimeMillis()
         if (bootActive && event.keyCode != KeyEvent.KEYCODE_BACK) return true
         return super.dispatchKeyEvent(event)
     }

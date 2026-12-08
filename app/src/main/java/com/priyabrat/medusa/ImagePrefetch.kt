@@ -23,8 +23,6 @@ object ImagePrefetch {
     private var job: Job? = null
     private var urlsInJob: List<String> = emptyList()
 
-    /** When a remote key was last pressed (uptime ms); set by MainActivity. */
-    @Volatile var lastInputAt = 0L
     private const val QUIET_MS = 3_000L
     private const val SIZE_PREF = "disk_cache_bytes"
 
@@ -53,7 +51,7 @@ object ImagePrefetch {
                 launch {
                     for (i in lane until urls.size step 2) {
                         ensureActive()
-                        while (android.os.SystemClock.uptimeMillis() - lastInputAt < QUIET_MS) delay(1_000)
+                        while (android.os.SystemClock.uptimeMillis() - Quiet.lastInputAt < QUIET_MS) delay(1_000)
                         if (disk.size > disk.maxSize * 9 / 10) break
                         val url = urls[i]
                         if (disk.openSnapshot(url)?.use { true } == true) continue

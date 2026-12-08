@@ -74,8 +74,8 @@ import kotlinx.coroutines.isActive
 private object Boot {
     const val HOLD_MS = 15_000          // Prince, 2026-11-27: 15 s (the Mac waits 10 s, index.html bootWait)
     const val OUT_MS = 700              // .boot.out
-    const val SHOW_APP_MS = 14_000      // compose the app under the intro shortly before it lifts away
-    const val TRAILER_WARMUP_MS = 5_000L // Prince, 2026-11-27: build the shared trailer player 5 s in
+    const val SHOW_APP_MS = 12_000      // compose the app under the intro 3 s before it lifts away, so Home's first
+                                        // pictures are loaded from storage by then (2026-12-08; was 14 s)
     const val LINE_MS = 3_200           // Prince, 2026-12-08: longer so each line can be read (boot.js: 1.7 s)
     const val SWAP_MS = 260             // boot.js crossfade
     val bgInner = Color(0xFF0D1410)
@@ -143,10 +143,10 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
     // Loading the system WebView took about a second on the main thread and froze the intro, so it is loaded on a
     // background thread first (getDefaultUserAgent loads it from any thread); creating the player is then quick.
     val warmContext = LocalContext.current
+    // Only the system WebView is loaded here, on a background thread; the player itself is built after Home appears
+    // and the remote is idle (MainActivity, Quiet), so it never stalls the animation (2026-12-08).
     LaunchedEffect(Unit) {
         withContext(Dispatchers.Default) { runCatching { android.webkit.WebSettings.getDefaultUserAgent(warmContext.applicationContext) } }
-        delay(Boot.TRAILER_WARMUP_MS)
-        com.priyabrat.medusa.ui.components.SharedTrailerPlayer.warmUp(warmContext)
     }
 
     // Status lines: the first always the same, the rest shuffled each launch.
