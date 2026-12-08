@@ -15,7 +15,6 @@ class LibraryStore(context: Context, firebase: Boolean = false) {
     // Pipeline IDs are unrelated to the legacy Supabase IDs, so their caches
     // and profile changes must never share files.
     private val dir = if (firebase) File(context.filesDir, "firebase-v1").apply { mkdirs() } else context.filesDir
-    private val libraryFile = File(dir, "library.json")
     private val changesFile = File(dir, "changes.json")
     private val catalogueFile = File(dir, "catalogue.json")
     private val catalogueRevisionFile = File(dir, "catalogue.revision")
@@ -35,14 +34,6 @@ class LibraryStore(context: Context, firebase: Boolean = false) {
     fun catalogueRevision(): Long? = runCatching { readAtomic(catalogueRevisionFile).trim().toLong() }.getOrNull()
 
 
-    fun loadLibrary(): Library = runCatching { Library.parse(readAtomic(libraryFile)) }.getOrNull() ?: Library.EMPTY
-
-    /** Saves a newly imported library (checked by parsing it first), replacing the old copy in one step. */
-    fun saveLibrary(text: String): Library {
-        val lib = Library.parse(text)
-        writeAtomic(libraryFile, text)
-        return lib
-    }
 
     private val profilesFile = File(dir, "profiles.json")
 

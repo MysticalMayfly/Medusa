@@ -1,6 +1,6 @@
 package com.priyabrat.medusa.data.library
 
-data class CatalogueSnapshot(val revision: Long, val records: Map<String, Map<String, Any?>>)
+data class CatalogueSnapshot(val revision: Long, val records: Map<String, Map<String, Any?>>, val meta: Map<String, Any?> = emptyMap())
 data class CatalogueChange(val id: String, val revision: Long, val deleted: Boolean, val data: Map<String, Any?>)
 data class CatalogueVersion(val revision: Long, val publishing: Boolean)
 
@@ -24,6 +24,6 @@ object CatalogueDelta {
         changes.forEach { change ->
             if (change.deleted) records.remove(change.id) else records[change.id] = change.data.toMap()
         }
-        return CatalogueSnapshot(target, records.toMap())
+        return CatalogueSnapshot(target, records.toMap(), old.meta)
     }
 }

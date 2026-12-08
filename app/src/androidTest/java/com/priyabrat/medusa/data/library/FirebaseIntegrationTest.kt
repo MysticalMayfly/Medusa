@@ -74,8 +74,8 @@ class FirebaseIntegrationTest {
         val state = remote.fetch().getValue("MS000001")
         assertEquals(true, state["watched"])
         assertEquals(true, state["interested"])
-        context.deleteFile("pipeline-catalogue.json")
-        context.deleteFile("pipeline-catalogue.json.bak")
+        context.deleteFile("catalogue-v2.json")
+        context.deleteFile("catalogue-v2.json.bak")
         val catalogue = FirebaseCatalogue(context, accounts.firestore(account.uid)).refresh()
         assertTrue(catalogue.records.containsKey("MD000001"))
         assertTrue(catalogue.records.containsKey("MS000001"))
@@ -107,7 +107,7 @@ class FirebaseIntegrationTest {
     @Test fun interruptedCatalogueWriteRestoresItsBackup() = runBlocking {
         val folder = File(context.cacheDir, "catalogue-test-${UUID.randomUUID()}").apply { mkdirs() }
         val isolated = object : ContextWrapper(context) { override fun getFilesDir(): File = folder }
-        File(folder, "pipeline-catalogue.json.bak").writeText("""{"revision":7,"records":{"MD000001":{"title":"Saved"}}}""")
+        File(folder, "catalogue-v2.json.bak").writeText("""{"revision":7,"records":{"MD000001":{"title":"Saved"}}}""")
         val accounts = accounts()
         val source = FirebaseCatalogue(isolated, accounts.firestore("backupuser", requireSignedIn = false))
         assertEquals(7L, source.cached().revision)

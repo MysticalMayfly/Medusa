@@ -344,31 +344,15 @@ class LibraryRepository(private val store: LibraryStore, private val firebase: F
 
     private class Ranked(val o: Offer, val rank: Int)
 
-    /** One choice per service, best first: known streaming services, then free, then other streaming offers, then rent and buy (watchOffers). */
+    /**
+     * The Mac publishes one offer per provider, best first (Pipeline catalogue_build.py), so they are shown as they
+     * are. Rent and buy are left out when the title also streams somewhere.
+     */
     private fun Snap.offers(t: T): List<Ranked> {
-        fun rank(o: Offer): Int {
-            val s = o.code?.let { svc(it) }
-            return when {
-                o.type == "flatrate" && s != null -> 0
-                o.type == "free" || o.type == "ads" -> 1
-                o.type == "flatrate" -> 2
-                o.type == "rent" -> 3
-                else -> 4
-            }
-        }
-        val ranked = t.r.watch.map { Ranked(it, rank(it)) }.sortedBy { it.rank }
-        val streams = ranked.any { it.rank <= 1 || (it.rank == 2 && it.o.code != null) }
-        val seen = HashSet<String>()
-        val urls = HashSet<String>()
-        val out = ArrayList<Ranked>()
-        for (x in ranked) {
-            val k = x.o.code ?: x.o.pkg ?: x.o.name
-            if (k in seen || x.o.url in urls || (streams && x.rank >= 3)) continue
-            if (x.o.code == null && x.rank == 2) continue
-            seen.add(k); urls.add(x.o.url)
-            out.add(x)
-        }
-        return out
+        fun rank(type: String) = when (type) { "flatrate" -> 0; "free", "ads" -> 1; "rent" -> 3; else -> 4 }
+        val ranked = t.r.watch.map { Ranked(it, rank(it.type)) }
+        val streams = ranked.any { it.rank <= 1 }
+        return ranked.filter { !streams || it.rank <= 1 }
     }
 
     private fun Snap.offerLabel(x: Ranked) = x.o.code?.let { svc(it)?.name } ?: x.o.name

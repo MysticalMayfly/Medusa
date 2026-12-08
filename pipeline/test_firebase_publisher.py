@@ -21,8 +21,13 @@ class Remote:
             raise OSError('offline')
         self.titles[key] = value
 
-    def commit_catalogue(self, revision):
+    def write_changes(self, revision, changed, deleted):
+        self.changes = getattr(self, 'changes', {})
+        self.changes[revision] = (changed, deleted)
+
+    def commit_catalogue(self, revision, meta):
         self.versions.append(revision)
+        self.meta = meta
 
     def write_icons(self, value):
         self.icons = value
@@ -76,7 +81,7 @@ class PublisherTest(unittest.TestCase):
 
     def test_failed_revision_commit_is_retried(self):
         records = {'MD1': {'title': 'A'}}
-        def fail(_): raise OSError('offline')
+        def fail(*_): raise OSError('offline')
         original = self.remote.commit_catalogue
         self.remote.commit_catalogue = fail
         with self.assertRaises(OSError):
@@ -98,7 +103,8 @@ class PublisherTest(unittest.TestCase):
         records = {'MD1': {'title': 'A'}}
         self.assertFalse(publish(self.db, self.remote, records, '2026-01-01', limit=1))
         self.assertFalse(publish(self.db, self.remote, records, '2026-01-02', limit=1))
-        self.assertTrue(publish(self.db, self.remote, records, '2026-01-03', limit=1))
+        self.assertFalse(publish(self.db, self.remote, records, '2026-01-03', limit=1))  # the change manifest
+        self.assertTrue(publish(self.db, self.remote, records, '2026-01-04', limit=1))
         self.assertEqual(self.remote.publishing, [1])
         self.assertEqual(self.remote.versions, [1])
 
@@ -106,6 +112,17 @@ class PublisherTest(unittest.TestCase):
         self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A'}, 'MD2': {'title': 'B'}}, '2026-01-01', limit=10))
         self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A'}}, '2026-01-01', limit=10))
         self.assertEqual(self.remote.titles['MD2'], {'medusa_id': 'MD2', 'deleted': True, 'revision': 2})
+        self.assertEqual(self.remote.changes[1], (['MD1', 'MD2'], []))
+        self.assertEqual(self.remote.changes[2], ([], ['MD2']))
+
+    def test_manifest_lists_only_changed_titles_and_meta_change_republishes(self):
+        self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A'}, 'MD2': {'title': 'B'}}, '2026-01-01', limit=20, meta={'lists': []}))
+        self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A2'}, 'MD2': {'title': 'B'}}, '2026-01-01', limit=20, meta={'lists': []}))
+        self.assertEqual(self.remote.changes[2], (['MD1'], []))
+        self.assertTrue(publish(self.db, self.remote, {'MD1': {'title': 'A2'}, 'MD2': {'title': 'B'}}, '2026-01-01', limit=20, meta={'lists': [1]}))
+        self.assertEqual(self.remote.versions, [1, 2, 3])
+        self.assertEqual(self.remote.changes[3], ([], []))
+        self.assertEqual(self.remote.meta, {'lists': [1]})
 
     def test_firestore_adapter_uses_separate_catalogue_and_revision_documents(self):
         class Document:
@@ -120,9 +137,12 @@ class PublisherTest(unittest.TestCase):
         store = Firestore()
         remote = FirestoreRemote(store)
         remote.begin_catalogue(1)
-        self.assertEqual(store.output[('meta', 'catalogue')], {'schema_version': 1, 'revision': 0, 'publishing': True})
+        self.assertEqual(store.output[('meta', 'catalogue')], {'schema_version': 2, 'revision': 0, 'publishing': True})
         remote.write_title('MD1', {'revision': 1})
-        remote.commit_catalogue(1)
+        remote.write_changes(1, ['MD1'], [])
+        remote.commit_catalogue(1, {'lists': []})
+        self.assertEqual(store.output[('meta', 'changes-1')], {'schema_version': 2, 'revision': 1, 'changed': ['MD1'], 'deleted': []})
+        self.assertEqual(store.output[('meta', 'catalogue')]['lists'], [])
         self.assertEqual(store.output[('catalogue', 'MD1')], {'revision': 1})
         self.assertEqual(store.output[('meta', 'catalogue')]['revision'], 1)
         self.assertFalse(store.output[('meta', 'catalogue')]['publishing'])
@@ -136,8 +156,10 @@ class PublisherTest(unittest.TestCase):
             with sqlite3.connect(catalogue) as db:
                 for table in ('titles', 'shows'):
                     db.execute(f'CREATE TABLE {table} (medusa_id TEXT, title TEXT)')
-                for table in ('offers', 'posters', 'backdrops', 'trailers'):
-                    db.execute(f'CREATE TABLE {table} (medusa_id TEXT)')
+                db.execute('CREATE TABLE offers (medusa_id TEXT, justwatch_tag TEXT, type TEXT, link TEXT, platform_ids TEXT, link_status TEXT)')
+                db.execute('CREATE TABLE posters (medusa_id TEXT, poster_url TEXT)')
+                db.execute('CREATE TABLE backdrops (medusa_id TEXT, position INTEGER, backdrop_url TEXT)')
+                db.execute('CREATE TABLE trailers (medusa_id TEXT, position INTEGER)')
                 db.execute('CREATE TABLE platforms (platform_id TEXT, platform_name TEXT)')
                 db.execute('CREATE TABLE franchises (franchise_id TEXT, name TEXT)')
                 db.execute("INSERT INTO titles VALUES ('MD000001', 'Example')")

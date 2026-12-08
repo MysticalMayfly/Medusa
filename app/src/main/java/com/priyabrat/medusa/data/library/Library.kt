@@ -4,9 +4,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /*
- * The library the TV imports from the Mac app (scripts/export_library.py writes it from medusa.db).
- * These are plain records, read once. They mirror the Mac's /api/bootstrap so the Mac's page logic ports 1:1.
- * Nothing here is shown directly: LibraryRepository turns it into the ready-to-show screen state.
+ * The catalogue as the Mac publishes it (Pipeline catalogue_build.py, via Firestore). Plain records, read as they
+ * are. Nothing here is shown directly: LibraryRepository turns it into the ready-to-show screen state.
  */
 
 class Platform(val slug: String, val name: String, val colour: String?, val sort: Int)
@@ -97,55 +96,32 @@ class Library(
     companion object {
         val EMPTY = Library("", emptyList(), emptyList(), emptyList(), emptyList(), emptyMap(), emptyList())
 
-        fun parse(text: String): Library {
-            val o = JSONObject(text)
-            val items = HashMap<Int, MutableList<Pair<Int, Int>>>()
-            o.optJSONArray("list_items")?.forEachArray { a -> items.getOrPut(a.getInt(0)) { ArrayList() }.add(a.getInt(1) to a.optInt(2)) }
-            return Library(
-                exportedAt = o.optString("exported_at"),
-                platforms = o.optJSONArray("platforms").objects { Platform(it.getString("slug"), it.getString("name"), it.str("colour"), it.optInt("sort")) },
-                services = o.optJSONArray("services").objects {
-                    Service(it.getString("code"), it.getString("name"), it.str("colour"), it.optInt("free") == 1, it.optInt("sort"))
-                },
-                tags = o.optJSONArray("tags").objects { Tag(it.getString("kind"), it.getString("name"), it.str("colour"), it.optInt("n")) },
-                lists = o.optJSONArray("lists").objects { YearList(it.getInt("id"), it.getString("name"), it.optString("kind"), it.int("year"), it.str("genre")) },
-                listItems = items.mapValues { (_, v) -> v.sortedBy { it.second }.map { it.first } },
-                titles = o.optJSONArray("titles").objects(::title),
-            )
-        }
-
         /**
-         * The central catalogue as the TV caches it: {"fetched_at", "services", "platforms", "titles"} where titles are
-         * rows of the Supabase view app_titles (scripts/catalogue/schema.sql). Watched and Interested are not in it:
-         * they live on the TV (changes.json). Horror year walls are built here from the horror films of each year.
+         * The catalogue as the Mac publishes it (Pipeline catalogue_build.py): ready titles, the 16 providers, the horror
+         * year lists and the franchise and genre counts. Read as it is; the TV works nothing out. Watched and
+         * Interested are not in it: they live with each profile.
          */
         fun fromCatalogue(text: String): Library = fromCatalogue(JSONObject(text))
 
         fun fromCatalogue(o: JSONObject): Library {
-            val titles = o.optJSONArray("titles").objects(::catalogueTitle)
-            val thisYear = java.time.LocalDate.now().year
+            val providers = o.optJSONArray("providers").objects {
+                Service(it.getString("code"), it.getString("name"), it.str("colour"), it.optBoolean("free"), it.optInt("sort"))
+            }.sortedBy { it.sort }
             val lists = ArrayList<YearList>()
             val items = HashMap<Int, List<Int>>()
-            for (y in thisYear downTo thisYear - 5) {
-                val ids = titles.filter { it.years == y.toString() && "Horror" in it.genres }.sortedByDescending { it.score ?: -1.0 }.map { it.id }
-                if (ids.isNotEmpty()) { lists.add(YearList(y, "Horror $y", "year", y, "Horror")); items[y] = ids }
+            o.optJSONArray("lists").objects { it }.forEach { l ->
+                val id = l.getInt("id")
+                lists.add(YearList(id, l.getString("name"), l.optString("kind"), l.int("year"), l.str("genre")))
+                items[id] = l.optJSONArray("items").ints()
             }
-            val franchiseCounts = HashMap<String, Int>()
-            titles.forEach { t -> t.franchises.forEach { franchiseCounts[it] = (franchiseCounts[it] ?: 0) + 1 } }
-            val genreCounts = HashMap<String, Int>()
-            titles.forEach { t -> t.genres.forEach { genreCounts[it] = (genreCounts[it] ?: 0) + 1 } }
-            val tags = franchiseCounts.map { (n, c) -> Tag("franchise", n, null, c) }.sortedBy { it.name } +
-                genreCounts.map { (n, c) -> Tag("genre", n, null, c) }.sortedBy { it.name }
             return Library(
                 exportedAt = o.optString("fetched_at"),
-                platforms = o.optJSONArray("platforms").objects { Platform(it.getString("slug"), it.getString("name"), it.str("colour"), it.optInt("sort")) }.sortedBy { it.sort },
-                services = o.optJSONArray("services").objects {
-                    Service(it.getString("code"), it.getString("name"), it.str("colour"), it.optBoolean("free"), it.optInt("sort"))
-                }.sortedBy { it.sort },
-                tags = tags,
+                platforms = providers.map { Platform(it.code, it.name, it.colour, it.sort) },
+                services = providers,
+                tags = o.optJSONArray("tags").objects { Tag(it.getString("kind"), it.getString("name"), it.str("colour"), it.optInt("count")) },
                 lists = lists,
                 listItems = items,
-                titles = titles,
+                titles = o.optJSONArray("titles").objects(::catalogueTitle),
             )
         }
 
@@ -213,69 +189,6 @@ class Library(
             )
         }
 
-        private fun title(j: JSONObject): Title {
-            val tags = j.optJSONObject("tags")
-            val providers = j.optJSONObject("providers")
-            val india = j.optJSONObject("india")
-            return Title(
-                id = j.getInt("id"),
-                title = j.optString("title"),
-                type = j.str("type"),
-                platform = j.str("platform"),
-                years = j.str("years"),
-                episodes = j.optJSONArray("episodes").ints(),
-                notes = j.str("notes"),
-                watched = j.optBoolean("watched"),
-                interested = j.optBoolean("interested"),
-                placeholder = j.optBoolean("placeholder"),
-                createdAt = j.optString("created_at"),
-                airingDate = j.str("airing_date"),
-                airingNote = j.str("airing_note"),
-                tmdbId = j.int("tmdb_id"),
-                tmdbType = j.str("tmdb_type"),
-                imdbId = j.str("imdb_id"),
-                tvmazeId = j.int("tvmaze_id"),
-                traktSlug = j.str("trakt_slug"),
-                tmdbTitle = j.str("tmdb_title"),
-                overview = j.str("overview"),
-                tagline = j.str("tagline"),
-                runtime = j.int("runtime"),
-                tmdbRating = j.dbl("tmdb_rating"),
-                traktRating = j.dbl("trakt_rating"),
-                traktVotes = j.int("trakt_votes"),
-                imdbRating = j.dbl("imdb_rating"),
-                imdbVotes = j.int("imdb_votes"),
-                rtScore = j.int("rt_score"),
-                tmdbStatus = j.str("tmdb_status"),
-                progSeason = j.int("prog_season"),
-                progEpisode = j.int("prog_episode"),
-                progAt = j.str("prog_at"),
-                trailerKey = j.str("trailer_key"),
-                trailerOk = j.int("trailer_ok"),
-                poster = j.str("poster"),
-                backdrop = j.str("backdrop"),
-                franchises = tags?.optJSONArray("franchise").strings(),
-                genres = tags?.optJSONArray("genre").strings(),
-                studios = tags?.optJSONArray("studio").strings(),
-                ott = j.optJSONArray("ott").strings(),
-                score = j.dbl("score"),
-                avail = j.optBoolean("avail"),
-                tmdbGenres = j.optJSONArray("tmdb_genres").strings(),
-                networks = j.optJSONArray("networks").strings(),
-                providerNames = listOf("flatrate", "free", "ads").flatMap { providers?.optJSONArray(it).strings() }.distinct(),
-                providersLink = providers?.str("link"),
-                nextEp = j.optJSONObject("next_ep")?.let(::episode),
-                prevEp = j.optJSONObject("prev_ep")?.let(::episode),
-                indiaStatus = india?.str("status"),
-                indiaSubs = india?.optJSONArray("subs").strings(),
-                indiaRent = india?.optJSONArray("rent").strings(),
-                indiaNote = india?.str("note"),
-                watch = j.optJSONArray("watch").objects {
-                    Offer(it.str("code"), it.str("pkg"), it.optString("name"), it.optString("type"), it.optString("url"))
-                },
-            )
-        }
-
         private fun episode(j: JSONObject) = Episode(j.optInt("season"), j.optInt("number"), j.str("airdate"))
     }
 }
@@ -305,8 +218,4 @@ private fun <T> JSONArray?.objects(f: (JSONObject) -> T): List<T> {
     val out = ArrayList<T>(length())
     for (i in 0 until length()) optJSONObject(i)?.let { out.add(f(it)) }
     return out
-}
-
-private fun JSONArray.forEachArray(f: (JSONArray) -> Unit) {
-    for (i in 0 until length()) optJSONArray(i)?.let(f)
 }
