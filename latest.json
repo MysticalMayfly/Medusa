@@ -1,7 +1,7 @@
 {
-  "versionCode": 38,
+  "versionCode": 39,
   "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b38.apk",
-  "sha256": "87140c61804e6428c15354e0c94dfcef1bdaaa3bca2508212642e411e0dabe66",
-  "notes": "The catalogue is now built entirely on the Mac and published ready to show, so the TV no longer works anything out from it. Each update tells the TV exactly which titles changed, and it downloads only those. The copy kept on the TV is about 3 MB instead of 16 MB. Where to watch now lists only the 16 providers; Amazon channels show under Prime Video and under their own provider (for example Lionsgate Play)."
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b39.apk",
+  "sha256": "6cfa7d649f837b1652bf12894b594106d1a77ee7b5b5996dead767eddcfde11a",
+  "notes": "Uses much less graphics memory, so the TV no longer runs out and freezes while a trailer plays: the carousel loads only the next backdrop instead of all of them, its shading and the fades on rows, card details and the title page are drawn directly instead of through extra full-screen copies, and pictures held in memory are released when the TV runs low or Medusa is in the background. The watch progress section is gone from Home."
 }
