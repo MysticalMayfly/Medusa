@@ -35,6 +35,21 @@ class Updater(private val activity: Activity, private val listener: Listener) {
 
         fun installedVersionName(ctx: Context): String =
             ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName ?: "?"
+
+        /** "1.3.40" -> [1, 3, 40]; a missing part counts as 0 ("1.3" -> [1, 3, 0]); null if it is not a version. */
+        fun parts(version: String): List<Int>? =
+            version.removePrefix("v").split(".").map { it.toIntOrNull() ?: return null }.let { (it + listOf(0, 0, 0)).take(3) }
+
+        /**
+         * Whether [latest] is a newer version than the installed one, compared as versions (1.3.41 > 1.3.40).
+         * Builds before v1.3.40 were all named "1.3", so when the names can't tell, the hidden versionCode decides.
+         */
+        fun isNewer(latest: UpdateInfo, installedName: String, installedCode: Long): Boolean {
+            val a = parts(latest.versionName); val b = parts(installedName)
+            if (a == null || b == null || a == b) return latest.versionCode > installedCode
+            for (i in 0 until 3) if (a[i] != b[i]) return a[i] > b[i]
+            return false
+        }
     }
 
     interface Listener { fun onState(state: State) }
@@ -81,9 +96,9 @@ class Updater(private val activity: Activity, private val listener: Listener) {
         io.execute {
             try {
                 val info = UpdateInfo.parse(httpGet("$MANIFEST_URL?t=${System.currentTimeMillis()}"))
-                val installed = installedVersionCode(activity)
-                Log.i(TAG, "installed=$installed latest=${info.versionCode}")
-                if (info.versionCode > installed) {
+                val installed = installedVersionName(activity)
+                Log.i(TAG, "installed=v$installed latest=v${info.versionName}")
+                if (isNewer(info, installed, installedVersionCode(activity))) {
                     available = info
                     post(State.Available(info))
                 } else {
@@ -102,7 +117,7 @@ class Updater(private val activity: Activity, private val listener: Listener) {
             try {
                 val dir = File(activity.cacheDir, "updates").apply { mkdirs() }
                 dir.listFiles()?.forEach { it.delete() }
-                val out = File(dir, "medusa-${info.versionCode}.apk")
+                val out = File(dir, "medusa-${info.versionName}.apk")
                 val conn = open(info.apkUrl)
                 val total = conn.contentLengthLong
                 val digest = MessageDigest.getInstance("SHA-256")

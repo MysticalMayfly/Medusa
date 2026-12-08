@@ -10,7 +10,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 
 /**
- * Where a title page was opened from (b31): the window bounds of the card or carousel, so the page can grow out of
+ * Where a title page was opened from (v1.3.31): the window bounds of the card or carousel, so the page can grow out of
  * it, and the control that gets focus back when the page closes. Set just before the shell opens the page.
  */
 object OpenOrigin {

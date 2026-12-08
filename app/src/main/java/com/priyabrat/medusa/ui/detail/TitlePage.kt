@@ -80,7 +80,7 @@ import com.priyabrat.medusa.ui.universes.ServiceChip
 import kotlinx.coroutines.launch
 
 /**
- * The title page (b31), in place of the old side panel everywhere. It grows out of the card or carousel that opened
+ * The title page (v1.3.31), in place of the old side panel everywhere. It grows out of the card or carousel that opened
  * it ([origin], window bounds) into the whole screen, and the trailer that was playing there keeps playing behind
  * it (SharedTrailerPlayer hand-off); otherwise the backdrop shows and the trailer starts after a moment.
  * Over the video: genres, title, year and length, ratings, synopsis, then Watch now, Mark watched, Interested and

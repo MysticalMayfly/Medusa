@@ -44,7 +44,10 @@ import kotlinx.coroutines.launch
  * where it would go.
  */
 object TrailerTiming {
-    const val START_AT_MS = 900L        // a trailer pick starts its hidden player this long after it appears
+    const val START_AT_MS = 2000L       // a trailer pick starts its hidden player once focus has rested this long
+    const val RESTART_GAP_MS = 1000L    // and never sooner than this after the player last stopped (2026-12-08: quick
+                                        // Up/Down started and stopped the TV's video decoder every second and the
+                                        // graphics chip stalled for seconds)
     const val SIGN_S = 4.1f             // seconds of real playback before it is shown (measure again on the TV)
     const val FADE_MS = 1200            // picture and sound fade together
     const val QUIET_AFTER_MS = 3000L    // then the hero text and fade step back so the video shows
@@ -80,7 +83,7 @@ fun TrailerLayer(
     // paging to the next pick no longer builds a new WebView (that stalled the TV for 130 to 170 ms).
     val view = remember { SharedTrailerPlayer.warmUp(context) }
     val player = SharedTrailerPlayer.player
-    // Hand-off (b31): opening a title whose trailer is already showing (a shelf card, the carousel) keeps that video
+    // Hand-off (v1.3.31): opening a title whose trailer is already showing (a shelf card, the carousel) keeps that video
     // playing into the title page instead of starting it again. The giving layer neither pauses nor hides it.
     val handingOff = { SharedTrailerPlayer.handoff == videoId }
     val takeOver = remember(videoId) { SharedTrailerPlayer.handoff == videoId && SharedTrailerPlayer.shownId == videoId }
@@ -111,6 +114,7 @@ fun TrailerLayer(
             p.removeListener(listener)
             if (!handingOff()) {
                 p.setVolume(0); p.mute(); p.pause()
+                SharedTrailerPlayer.stoppedAt = android.os.SystemClock.uptimeMillis()
                 if (SharedTrailerPlayer.shownId == videoId) SharedTrailerPlayer.shownId = null
             }
         }
@@ -128,7 +132,12 @@ fun TrailerLayer(
         alpha.snapTo(0f); second = 0f; duration = 0f; playingSince = -1f
         p.mute(); p.setVolume(0)
         delay(TrailerTiming.START_AT_MS)
-        p.loadVideo(videoId, 0f)
+        val gap = SharedTrailerPlayer.stoppedAt + TrailerTiming.RESTART_GAP_MS - android.os.SystemClock.uptimeMillis()
+        if (gap > 0) delay(gap)
+        // The same video as last time (focus came back): play it from the start in the decoder that is already set
+        // up, instead of loading it again.
+        if (SharedTrailerPlayer.loadedId == videoId) { p.seekTo(0f); p.play() } else p.loadVideo(videoId, 0f)
+        SharedTrailerPlayer.loadedId = videoId
         delay(TrailerTiming.NO_START_MS)
         if (duration <= 0f || second <= 0.5f) failed()
     }
@@ -207,6 +216,9 @@ object SharedTrailerPlayer {
     var handoff: String? = null
     /** The current video's length, for a layer that takes it over mid-play. */
     var duration = 0f
+    /** The video loaded in the player, and when a layer last stopped it (uptime ms). */
+    var loadedId: String? = null
+    var stoppedAt = 0L
 
     fun warmUp(context: android.content.Context): YouTubePlayerView {
         view?.let { return it }
@@ -228,6 +240,8 @@ object SharedTrailerPlayer {
                 // cc_load_policy says. Unload the captions module whenever it loads and whenever playback starts.
                 override fun onApiChange(youTubePlayer: YouTubePlayer) { this@apply.post { hideCaptions(this@apply) } }
             }, false, options)
+            // Before YouTube's player iframe loads (it loads after the page's own script has run).
+            findWebView(this)?.let(::refuseAv1)
         }
         view = v
         activity.lifecycle.addObserver(v)
@@ -245,6 +259,30 @@ private tailrec fun android.content.Context.findActivity(): androidx.activity.Co
     is androidx.activity.ComponentActivity -> this
     is android.content.ContextWrapper -> baseContext.findActivity()
     else -> error("No activity")
+}
+
+/**
+ * Makes YouTube pick VP9 or H.264 instead of AV1: every page and frame of the player (YouTube's player is an iframe)
+ * is told this device can't play AV1. On the TV, AV1 trailers ran on its hardware AV1 decoder, and starting and
+ * stopping it stalled the graphics chip for seconds (logs, 2026-12-08). Runs before YouTube's own scripts.
+ */
+private fun refuseAv1(web: android.webkit.WebView) {
+    if (!androidx.webkit.WebViewFeature.isFeatureSupported(androidx.webkit.WebViewFeature.DOCUMENT_START_SCRIPT)) return
+    val js = """
+        (function(){try{
+          var no=function(t){return typeof t==='string'&&/av01|av1/i.test(t);};
+          [window.MediaSource,window.ManagedMediaSource].forEach(function(M){
+            if(M&&M.isTypeSupported){var o=M.isTypeSupported.bind(M);M.isTypeSupported=function(t){return no(t)?false:o(t);};}
+          });
+          var c=HTMLMediaElement.prototype.canPlayType;
+          HTMLMediaElement.prototype.canPlayType=function(t){return no(t)?'':c.call(this,t);};
+          var mc=navigator.mediaCapabilities;
+          if(mc&&mc.decodingInfo){var d=mc.decodingInfo.bind(mc);mc.decodingInfo=function(q){
+            try{if(q&&q.video&&no(q.video.contentType))return Promise.resolve({supported:false,smooth:false,powerEfficient:false});}catch(e){}
+            return d(q);};}
+        }catch(e){}})();
+    """.trimIndent()
+    runCatching { androidx.webkit.WebViewCompat.addDocumentStartJavaScript(web, js, setOf("*")) }
 }
 
 /** Turns YouTube's captions off in the player's page (the library has no call for it). */

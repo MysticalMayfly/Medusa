@@ -195,7 +195,7 @@ fun HeroCarousel(
     // Prince, 2026-12-05: the carousel is [height] (REST_H) tall on the top bar and grows to TRAILER_H with focus
     // inside. The first shelf starts right where the carousel ends, so it moves down as the carousel grows. The text
     // and buttons stay on the carousel's bottom-left. Every page's carousel (Home, Movies, TV shows, Horror) is this one.
-    // Prince, 2026-12-05 (b31): once grown, the carousel keeps its size when focus moves down to the shelves (it used
+    // Prince, 2026-12-05 (v1.3.31): once grown, the carousel keeps its size when focus moves down to the shelves (it used
     // to shrink as the page scrolled and left artefacts); it shrinks back only when focus returns to the top bar.
     var expanded by remember { mutableStateOf(false) }
     LaunchedEffect(focusInside) { if (focusInside) expanded = true }
@@ -341,7 +341,7 @@ fun HeroCarousel(
                         Row(Modifier.widthIn(max = Dimens.HeroInfoMaxW), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Dimens.Gap10)) {
                             // Year · runtime (or seasons): the dot is drawn in the proportional font (the mono font's dot and
                             // spaces are a full character wide each). Prince, 2026-11-27: a visible gap each side of the dot,
-                            // narrower than the mono font's full space (b23) and wider than b24's.
+                            // narrower than the mono font's full space (v1.3.23) and wider than v1.3.24's.
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(META_DOT_GAP)) {
                                 listOf(pick.year, pick.runtime).filter { it.isNotBlank() }.forEachIndexed { n, part ->
                                     if (n > 0) Text("·", style = MedusaType.MonoStrong.copy(fontFamily = androidx.compose.ui.text.font.FontFamily.Default))

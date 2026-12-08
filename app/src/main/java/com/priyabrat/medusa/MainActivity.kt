@@ -130,7 +130,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
             }
         }
         settings = settings.copy(
-            version = getString(R.string.version_fmt, Updater.installedVersionName(this), Updater.installedVersionCode(this)),
+            version = getString(R.string.version_fmt, Updater.installedVersionName(this)),
             status = getString(R.string.status_idle),
             buttonLabel = getString(R.string.btn_check),
             importLabel = getString(R.string.btn_import),
@@ -332,8 +332,8 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
             Updater.State.Checking -> { enabled = false; getString(R.string.status_checking) }
             Updater.State.UpToDate -> getString(R.string.status_latest)
             is Updater.State.Available -> {
-                label = getString(R.string.btn_install, state.info.versionCode.toString())
-                getString(R.string.status_available, state.info.versionCode.toString())
+                label = getString(R.string.btn_install, state.info.versionName)
+                getString(R.string.status_available, state.info.versionName)
             }
             is Updater.State.Downloading -> {
                 enabled = false

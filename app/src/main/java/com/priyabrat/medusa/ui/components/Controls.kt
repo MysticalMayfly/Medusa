@@ -317,7 +317,7 @@ fun ProgressLine(fraction: Float, color: Color, modifier: Modifier = Modifier, h
 }
 
 /**
- * Mark watched (b31): a round button on the carousel ([label] null) or a pill on the title page. Marking it pops the
+ * Mark watched (v1.3.31): a round button on the carousel ([label] null) or a pill on the title page. Marking it pops the
  * button and sends a gold ring outwards; the marked state is gold. Every animated value is read while drawing only.
  */
 @Composable

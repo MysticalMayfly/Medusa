@@ -8,13 +8,13 @@ repository behind `data/MedusaRepository.kt`; no screen code changes.
 - **Must match** lists other slots that show the same fact. These are the numbers that disagree in the Mac app: one source each.
 - State classes are in `ui/model/UiState.kt`. Values arrive ready to show: screens never count, sum, sort or shuffle.
 
-## Stage 2 source (from b10)
+## Stage 2 source (from v1.3.10)
 
 Every slot is filled by `data/LibraryRepository.kt` from one cached copy of the central catalogue, so a fact that
 shows on two screens comes from the same row. The catalogue is the Supabase view `app_titles` (plus `services` and
 `platforms`), defined in `scripts/catalogue/schema.sql` and built on the Mac by `scripts/catalogue/build_catalogue.py`
-from the master database `~/Desktop/Medusa/Medusa.db`. Its titles are exactly those in `~/Desktop/Medusa/films.csv`
-and `tv_shows.csv` (title, year, ids and RT score only). Everything else is fetched: TMDB, the Mac app's `medusa.db` and IMDb ratings. The TV caches it (`catalogue.json`) and
+from the master database `~/Desktop/Medusa/Medusa.db`. The build script does not add or remove titles; it uses the
+ones already in the master. Everything else is fetched: TMDB, the Mac app's `medusa.db` and IMDb ratings. The TV caches it (`catalogue.json`) and
 refreshes it every 6 hours or from Settings. Watched, Interested and episode progress are the TV's own
 (`changes.json`), never in Supabase. The page logic is the Mac app's, ported: `app.js` (walls, filters, details,
 progress), `tonight.js` (carousel playlist, Home shelves, Watch now), `horror-stream.js`, `universes.js`.
@@ -161,7 +161,7 @@ Horror year walls are the horror films of each of the last six years, best revie
 | `search.query` | Typed text | ring | text | | `SearchUiState.query` | |
 | `search.result_label` | Result line | 12 results for "ring" | text | length of results | `SearchUiState.resultLabel` | |
 | `search.results[]` | Posters | | card[] | | `SearchUiState.results` | |
-| `settings.*` | Version, status, button, progress, gear dot | Version 1.3 · build 6 | | | `SettingsUiState.*` | The updater (`MainActivity`), not the database |
+| `settings.*` | Version, status, button, progress, gear dot | v1.3.40 | | | `SettingsUiState.*` | The updater (`MainActivity`), not the database |
 
 ## Actions
 

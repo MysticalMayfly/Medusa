@@ -37,7 +37,7 @@ object MedusaColors {
     val Warning = Color(0xFFFAB219)
     val Critical = Color(0xFFD03B3B)
     val Imdb = Color(0xFFF5C518)
-    val Gold = Color(0xFFE9B949)          // b31: a title marked watched (Mark watched button)
+    val Gold = Color(0xFFE9B949)          // v1.3.31: a title marked watched (Mark watched button)
     val GlassFill = Color(0x6114141A)      // rgba(20,20,26,.38)
     val GlassLine = Color(0x47FFFFFF)      // rgba(255,255,255,.28)
     val CardScrim = Color(0x9E000000)      // rgba(0,0,0,.62)
@@ -74,7 +74,7 @@ object Dimens {
     val HeroBtn = 35.dp
     val PageHeroHeight = 300.dp
 
-    // shelves (b31, Netflix / Prime Video style): bigger posters, fewer per row; the focused one opens to 16:9
+    // shelves (v1.3.31, Netflix / Prime Video style): bigger posters, fewer per row; the focused one opens to 16:9
     // A poster at rest; focused, a 16:9 card of the same height with its details under the row (Prince, 2026-12-06).
     // Only the focused row grows by ShelfDetailsH, so the other rows keep no empty space.
     val ShelfRowH = 256.dp           // poster and focused card height
@@ -119,9 +119,9 @@ object Motion {
     const val RiseMs = 300            // entrance: rise 8 px, fade in
     val RiseOffset = 5.dp
     const val PanelMs = 320           // details panel slide
-    const val TitlePageMs = 420       // b31: the title page growing out of its card
+    const val TitlePageMs = 420       // v1.3.31: the title page growing out of its card
     const val LiftMs = 250            // poster lift on focus
-    const val CardOpenMs = 240        // b31: a shelf card opening into its landscape shape
+    const val CardOpenMs = 240        // v1.3.31: a shelf card opening into its landscape shape
     const val HeartMs = 200           // heart fade
     const val ColorMs = 150           // controls only change colour
     const val HeroZoomMs = 18_000     // carousel backdrop slow zoom

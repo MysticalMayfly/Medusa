@@ -250,7 +250,7 @@ fun ShelfHeader(title: String, modifier: Modifier = Modifier, count: Int? = null
 }
 
 /**
- * A sideways-scrolling row of titles (.tn-row), Netflix / Prime Video style (b31): bigger posters, about six across,
+ * A sideways-scrolling row of titles (.tn-row), Netflix / Prime Video style (v1.3.31): bigger posters, about six across,
  * and the focused one opens into a landscape card ([ShelfCard]).
  *
  * No position memory (Prince, 2026-12-05): entering a row always lands on its first title, and a row scrolls back
@@ -416,7 +416,7 @@ private val PinnedRow = object : BringIntoViewSpec {
 }
 
 /**
- * A title on a shelf (b31). At rest: a 2:3 poster. Focused: it turns into a rounded 16:9 card of the same height,
+ * A title on a shelf (v1.3.31). At rest: a 2:3 poster. Focused: it turns into a rounded 16:9 card of the same height,
  * showing the backdrop, and after [PreviewDelayMs] of resting on it the trailer plays in it (quick
  * scrolling never loads a video). Its title, year and length, ratings and synopsis show under it.
  * OK opens the title page, which grows out of this card and keeps the trailer playing.

@@ -20,6 +20,9 @@ val supabaseProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+/** The release version, written as v1.3.40 everywhere (Prince, 2026-12-08). Raise it by one for every release. */
+val MEDUSA_VERSION = "1.3.40"
+
 android {
     namespace = "com.priyabrat.medusa"
     compileSdk {
@@ -30,9 +33,10 @@ android {
         applicationId = "com.priyabrat.medusa"
         minSdk = 34
         targetSdk = 37
-        // versionCode +1 on EVERY release (never reuse/lower). versionName only for a major update.
-        versionCode = 39
-        versionName = "1.3"
+        // The version is the only number set by hand (docs/RULES.md rule 4): v1.3.40, then v1.3.41, ...
+        // Android's hidden versionCode is worked out from it, so it always goes up: 1.3.40 -> 1003040.
+        versionName = MEDUSA_VERSION
+        versionCode = MEDUSA_VERSION.split(".").map { it.toInt() }.let { (major, minor, patch) -> major * 1_000_000 + minor * 1_000 + patch }
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"${supabaseProps.getProperty("url", "")}\"")
@@ -98,6 +102,7 @@ dependencies {
     // Posters and backdrops from TMDB's image server (one image library, as the stage 1 plan said).
     implementation(libs.coil.compose)
     implementation(libs.coil.network)
+    implementation(libs.androidx.webkit)   // document-start script in the trailer player (no AV1)
     // Carousel trailers: YouTube's own embedded player in a WebView (no stream extraction; the stage 1 plan).
     implementation(libs.youtube.player)
     // Sign in with Google (Credential Manager), exchanged for a Supabase session.
