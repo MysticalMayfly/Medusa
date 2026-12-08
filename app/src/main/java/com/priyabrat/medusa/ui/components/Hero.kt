@@ -54,6 +54,7 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -135,11 +136,12 @@ fun HeroCarousel(
     val bringHero = remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    // Load every pick's backdrop ahead, so a new slide's picture is there with its text (it used to arrive late).
+    // Load the next pick's backdrop ahead, so a new slide's picture is there with its text. Only the next one:
+    // all of them at once held about 8 MB each in memory (2026-12-08). They open from the TV's storage.
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(picks) {
-        val loader = coil3.SingletonImageLoader.get(context)
-        picks.mapNotNull { it.backdropUrl }.forEach { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) }
+    LaunchedEffect(picks, i) {
+        val next = picks.getOrNull((i + 1) % picks.size.coerceAtLeast(1))?.backdropUrl ?: return@LaunchedEffect
+        coil3.SingletonImageLoader.get(context).enqueue(coil3.request.ImageRequest.Builder(context).data(next).build())
     }
 
     // The playlist (tonight.js): a pick without a trailer stays 8 s; one with a trailer plays it, fades out before
@@ -275,29 +277,33 @@ fun HeroCarousel(
         // The fades over backdrop and trailer, painted once into their own cached layer: one copy per frame instead of
         // two full-width gradient fills (the TV's GPU is the bottleneck when scrolling).
         // Full look (still picture): solid to 82 % to 20 % black. Quiet look (trailer playing): 50 % black, clear by the middle.
-        Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = 1f - quietness }) {
-            // .tn-art::after: fade to the page colour on the left and at the bottom
-            Box(
-                Modifier.fillMaxSize().background(
-                    Brush.horizontalGradient(
-                        0f to MedusaColors.Bg,
-                        0.38f to MedusaColors.Bg.copy(alpha = 0.82f),
-                        0.75f to MedusaColors.Bg.copy(alpha = 0.2f),
-                        1f to Color.Transparent,
-                    ),
-                ),
-            )
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MedusaColors.Bg)))
-        }
+        // Drawn straight onto the screen with their fade as a drawing opacity: no full-screen off-screen copies
+        // (each was about 8 MB of graphics memory on the TV; 2026-12-08).
+        Box(
+            Modifier.fillMaxSize().drawBehind {
+                val full = 1f - quietness
+                if (full > 0f) {
+                    // .tn-art::after: fade to the page colour on the left and at the bottom
+                    drawRect(
+                        Brush.horizontalGradient(
+                            0f to MedusaColors.Bg,
+                            0.38f to MedusaColors.Bg.copy(alpha = 0.82f),
+                            0.75f to MedusaColors.Bg.copy(alpha = 0.2f),
+                            1f to Color.Transparent,
+                        ),
+                        alpha = full,
+                    )
+                    drawRect(Brush.verticalGradient(0.55f to Color.Transparent, 1f to MedusaColors.Bg), alpha = full)
+                }
+            },
+        )
         if (quietness > 0f) {
-            Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen; alpha = quietness }) {
-                Box(
-                    Modifier.fillMaxSize().background(
-                        Brush.horizontalGradient(0f to MedusaColors.Bg.copy(alpha = 0.5f), 0.5f to Color.Transparent),
-                    ),
-                )
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.7f to Color.Transparent, 1f to MedusaColors.Bg)))
-            }
+            Box(
+                Modifier.fillMaxSize().drawBehind {
+                    drawRect(Brush.horizontalGradient(0f to MedusaColors.Bg.copy(alpha = 0.5f), 0.5f to Color.Transparent), alpha = quietness)
+                    drawRect(Brush.verticalGradient(0.7f to Color.Transparent, 1f to MedusaColors.Bg), alpha = quietness)
+                },
+            )
         }
 
         Row(

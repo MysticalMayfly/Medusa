@@ -49,6 +49,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
@@ -135,7 +136,7 @@ fun TitlePage(
         val fullW = constraints.maxWidth.toFloat()
         val fullH = constraints.maxHeight.toFloat()
         // Black behind, fading in with the grow.
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = grow.value }.background(MedusaColors.Bg))
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = grow.value; compositingStrategy = CompositingStrategy.ModulateAlpha }.background(MedusaColors.Bg))
 
         // The picture: the whole screen, scaled and clipped to the origin's rectangle at the start of the grow.
         Box(
@@ -193,7 +194,8 @@ fun TitlePage(
         Column(
             Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = ((grow.value - 0.5f) * 2f).coerceIn(0f, 1f) }
+                // Faded while drawing: a full-screen off-screen copy of the page cost about 8 MB during every opening.
+                .graphicsLayer { alpha = ((grow.value - 0.5f) * 2f).coerceIn(0f, 1f); compositingStrategy = CompositingStrategy.ModulateAlpha }
                 .verticalScroll(scroll),
         ) {
             // First screen: the info over the video.

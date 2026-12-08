@@ -521,6 +521,7 @@ fun ShelfCard(
             // Every picture involved is loaded out of sight beforehand (near the focused title).
             if (focused || near) {
                 // Underneath: the title leaving the frame, the one before when moving right, after when moving left.
+                // Hidden ones (alpha 0) are not drawn, so with software pictures they take no graphics memory.
                 listOf(prevUrl to 1f, nextUrl to -1f).forEach { (url, side) ->
                     if (url != null) {
                         ArtPlaceholder(
@@ -532,6 +533,7 @@ fun ShelfCard(
                                 .graphicsLayer {
                                     alpha = if (focused && dir() == side && sl() > 0f) 1f else 0f
                                     translationX = dir() * (sl() - 1f) * SlideDp.toPx()
+                                    compositingStrategy = CompositingStrategy.ModulateAlpha
                                 },
                         )
                     }
@@ -565,6 +567,8 @@ fun ShelfCard(
                         .graphicsLayer {
                             alpha = if (!focused) 0f else if (dir() != 0f) blendIn(sl()) else 1f
                             translationX = dir() * sl() * SlideDp.toPx()
+                            // Faded while drawing, not through an off-screen copy per picture (graphics memory).
+                            compositingStrategy = CompositingStrategy.ModulateAlpha
                         },
                 )
             }
@@ -613,7 +617,7 @@ fun ShelfCard(
             if (focused) {
                 Column(
                     // The details fade in over the slide, finishing with it (Prince, 2026-12-06).
-                    Modifier.graphicsLayer { alpha = 1f - sl() },
+                    Modifier.graphicsLayer { alpha = 1f - sl(); compositingStrategy = CompositingStrategy.ModulateAlpha },
                     verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

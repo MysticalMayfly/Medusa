@@ -96,7 +96,9 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         // in the app's cache, so Android can still clear it when storage runs low. [ImagePrefetch] fills it.
         coil3.SingletonImageLoader.setSafe { ctx ->
             coil3.ImageLoader.Builder(ctx)
-                .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.12).build() }
+                // Hardware pictures stay (one copy, in the TV's shared graphics memory; software pictures measured
+                // about 65 MB more in total, 2026-12-08). The cache is smaller and is emptied in onTrimMemory.
+                .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.08).build() }
                 .diskCache {
                     val dir = ctx.cacheDir.resolve("coil3_disk_cache")
                     // What the cache holds, as last measured; counting every file here held up the first picture.
@@ -289,6 +291,14 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         ImagePrefetch.lastInputAt = android.os.SystemClock.uptimeMillis()
         if (bootActive && event.keyCode != KeyEvent.KEYCODE_BACK) return true
         return super.dispatchKeyEvent(event)
+    }
+
+    /** Gives picture memory back when the TV runs low or Medusa leaves the screen; pictures reload from storage. */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            coil3.SingletonImageLoader.get(this).memoryCache?.clear()
+        }
     }
 
     override fun onResume() {
