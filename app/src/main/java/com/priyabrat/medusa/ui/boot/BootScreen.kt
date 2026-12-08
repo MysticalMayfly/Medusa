@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.tv.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
@@ -57,7 +58,9 @@ import androidx.compose.ui.unit.sp
 import com.priyabrat.medusa.R
 import com.priyabrat.medusa.ui.theme.Bricolage
 import com.priyabrat.medusa.ui.theme.Geist
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.isActive
 
 /*
@@ -73,7 +76,7 @@ private object Boot {
     const val OUT_MS = 700              // .boot.out
     const val SHOW_APP_MS = 14_000      // compose the app under the intro shortly before it lifts away
     const val TRAILER_WARMUP_MS = 5_000L // Prince, 2026-11-27: build the shared trailer player 5 s in
-    const val LINE_MS = 1_700           // boot.js: one line every 1.7 s
+    const val LINE_MS = 3_200           // Prince, 2026-12-08: longer so each line can be read (boot.js: 1.7 s)
     const val SWAP_MS = 260             // boot.js crossfade
     val bgInner = Color(0xFF0D1410)
     val bgMid = Color(0xFF07090A)
@@ -82,6 +85,13 @@ private object Boot {
     val gold = Color(0xFFD9B25A)
     val note = Color(0x73F2F1EE)        // rgba(242,241,238,.45)
 }
+
+// When each part of the intro stops moving (ms): the aura, the portrait's second sheen, the last eye's glow.
+private const val AURA_END = 2_550f
+private const val SHEEN1_END = 2_950f
+private const val SHEEN2_START = 5_500f
+private const val SHEEN2_END = 7_300f
+private const val EYES_END = 1_950f + 1_900f + 2_600f
 
 private val EaseOut = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f)
 private val EaseImg = CubicBezierEasing(0.16f, 0.84f, 0.24f, 1f)
@@ -123,10 +133,18 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
         latestDone()
     }
     val t: () -> Float = { clock.value }
+    // Clocks that stop once their part has finished animating, so those parts stop redrawing and the TV's
+    // graphics chip can reuse them as finished pictures (it fell behind redrawing everything every frame).
+    val auraClock = remember { derivedStateOf { clock.value.coerceAtMost(AURA_END) } }
+    val portraitClock = remember { derivedStateOf { clock.value.let { if (it in SHEEN1_END..SHEEN2_START) SHEEN1_END else it.coerceAtMost(SHEEN2_END) } } }
+    val eyesClock = remember { derivedStateOf { clock.value.coerceAtMost(EYES_END) } }
 
     // Build the app's one trailer player while the intro plays, so the carousel never creates it on screen.
+    // Loading the system WebView took about a second on the main thread and froze the intro, so it is loaded on a
+    // background thread first (getDefaultUserAgent loads it from any thread); creating the player is then quick.
     val warmContext = LocalContext.current
     LaunchedEffect(Unit) {
+        withContext(Dispatchers.Default) { runCatching { android.webkit.WebSettings.getDefaultUserAgent(warmContext.applicationContext) } }
         delay(Boot.TRAILER_WARMUP_MS)
         com.priyabrat.medusa.ui.components.SharedTrailerPlayer.warmUp(warmContext)
     }
@@ -158,9 +176,14 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { alpha = 1f - out() }
-            .background(Boot.bgOuter)
-            .drawBehind {
+            // The whole intro is flattened into one picture and faded as one, so no part (portrait, glow,
+            // word) can show its own edges while it lifts away.
+            .graphicsLayer { alpha = 1f - out(); compositingStrategy = CompositingStrategy.Offscreen }
+            .background(Boot.bgOuter),
+        contentAlignment = Alignment.Center,
+    ) {
+        // Background and aura in their own layer: once the aura has grown it is drawn once and reused.
+        Box(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }.drawBehind {
                 // Background: radial-gradient(120% 90% at 50% 42%, #0d1410, #07090a 45%, #030304)
                 drawRect(
                     Brush.radialGradient(
@@ -170,7 +193,7 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
                     ),
                 )
                 // Green and gold aura behind the portrait (::before)
-                val a = seg(t(), 150, 2400, EaseOut)
+                val a = seg(auraClock.value, 150, 2400, EaseOut)
                 val r = lerp(0.6f, 1f, a) * minOf(size.height * 1.2f, size.width * 1.4f) / 2
                 drawCircle(
                     Brush.radialGradient(
@@ -179,9 +202,7 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
                     ),
                     radius = r, center = Offset(size.width / 2, size.height * 0.44f), alpha = a,
                 )
-            },
-        contentAlignment = Alignment.Center,
-    ) {
+            })
         // .boot-art: height min(58vh, 74vw), aspect 714 / 760
         val artH = minOf(maxHeight * 0.58f, maxWidth * 0.74f)
         val artW = artH * (714f / 760f)
@@ -189,7 +210,7 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            Portrait(t, out, Modifier.size(artW, artH))
+            Portrait(t, { portraitClock.value }, { eyesClock.value }, Modifier.size(artW, artH))
             Wordmark(t)
             RunLine(t)
             Note(lines[lineIndex], t, { lineAlpha.value })
@@ -198,17 +219,9 @@ fun BootScreen(showApp: () -> Unit, onDone: () -> Unit) {
 }
 
 @Composable
-private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
-    Box(
-        modifier.graphicsLayer {
-            // .boot.out .boot-art: rises 3vh, scales to 1.08, blurs and fades
-            val o = out()
-            translationY = -0.03f * 540.dp.toPx() * o
-            scaleX = lerp(1f, 1.08f, o); scaleY = scaleX
-            alpha = 1f - o
-            renderEffect = if (o > 0f) BlurEffect(8.dp.toPx() * o, 8.dp.toPx() * o, TileMode.Decal) else null
-        },
-    ) {
+private fun Portrait(t: () -> Float, sheenT: () -> Float, eyesT: () -> Float, modifier: Modifier) {
+    // Prince, 2026-12-08: the portrait stays still. It fades out with the whole intro (see BootScreen).
+    Box(modifier) {
         Image(
             painter = painterResource(R.drawable.medusa_portrait),
             contentDescription = null,
@@ -217,26 +230,21 @@ private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
-                    // boot-in: opacity 0 -> 1, scale .92 -> 1, blur 14 px -> 0; then a slow breathe toward 1.025
-                    val p = seg(t(), 100, 1600, EaseImg)
-                    val breathe = seg(t(), 1800, 7000, EaseInOut)
-                    alpha = p
-                    scaleX = lerp(0.92f, 1f, p) * lerp(1f, 1.025f, breathe); scaleY = scaleX
-                    rotationZ = lerp(-0.4f, 0.4f, breathe)
-                    transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 0.6f)
-                    val blur = 9.dp.toPx() * (1f - p)
-                    renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
+                    // boot-in: opacity 0 -> 1 only. Prince, 2026-12-08: the portrait does not move (no scale-in,
+                    // breathe or tilt), and the blur-in is left out (too heavy for the TV's GPU).
+                    alpha = seg(t(), 100, 1600, EaseImg)
                     compositingStrategy = CompositingStrategy.Offscreen
                 }
                 .drawWithContent {
                     drawContent()
                     // brightness .4 -> 1 while it comes in
-                    val p = seg(t(), 100, 1600, EaseImg)
+                    val st = sheenT()
+                    val p = seg(st, 100, 1600, EaseImg)
                     if (p < 1f) drawRect(Color.Black.copy(alpha = 0.6f * (1f - p)), blendMode = BlendMode.SrcAtop)
                     // The gold sheen, masked by the portrait itself (SrcAtop only paints where she is)
-                    val s1 = seg(t(), 1450, 1500, EaseSheen)
-                    val s2 = seg(t(), 5500, 1800, EaseSheen)
-                    val s = if (t() >= 5500) s2 else s1
+                    val s1 = seg(st, 1450, 1500, EaseSheen)
+                    val s2 = seg(st, 5500, 1800, EaseSheen)
+                    val s = if (st >= 5500) s2 else s1
                     if (s > 0f && s < 1f) {
                         // background-position 140% -> -40% of a 260% wide band
                         val bandW = size.width * 2.6f
@@ -257,8 +265,10 @@ private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
             Modifier
                 .fillMaxSize()
                 .drawBehind {
+                    // No offscreen layer here: the glows use Screen blending against the portrait beneath.
+                    val et = eyesT()
                     for (e in EYES) {
-                        val p = seg(t(), e.delay, 900, LinearEasing)
+                        val p = seg(et, e.delay, 900, LinearEasing)
                         if (p <= 0f) continue
                         val (alpha, scale) = if (p < 0.55f) {
                             val k = EaseEye.transform(p / 0.55f); k to lerp(0.4f, 1.35f, k)
@@ -266,7 +276,7 @@ private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
                             val k = EaseEye.transform((p - 0.55f) / 0.45f); lerp(1f, 0.8f, k) to lerp(1.35f, 1f, k)
                         }
                         // then a slow glow toward .35 (boot-eye-glow, once)
-                        val glow = seg(t(), e.delay + 1900, 2600, EaseInOut)
+                        val glow = seg(et, e.delay + 1900, 2600, EaseInOut)
                         val a = alpha * lerp(1f, 0.55f, glow)
                         val r = e.size * size.width / 2 * scale
                         val c = Offset(e.x * size.width, e.y * size.height)
@@ -285,7 +295,7 @@ private fun Portrait(t: () -> Float, out: () -> Float, modifier: Modifier) {
 
 @Composable
 private fun Wordmark(t: () -> Float) {
-    // boot-word: fades in, letter spacing .9em -> .42em, blur 6 px -> 0.
+    // boot-word: fades in, letter spacing .9em -> .42em (the blur-in is left out: too heavy for the TV's GPU).
     // The letters are laid out once at the final spacing and slid in on the GPU. Animating letterSpacing
     // re-laid the word out every frame, which snapped letters to whole pixels and made it shimmy.
     // The gold glow (text-shadow 0 0 16px) is a blurred gold copy behind the letters: a Text shadow is
@@ -296,10 +306,7 @@ private fun Wordmark(t: () -> Float) {
         WordLetters(t, Color(0x59D4AA48), Modifier.overhang(pad).graphicsLayer {
             renderEffect = BlurEffect(16f, 16f, TileMode.Decal) // same 16 px as the old Text shadow
         }.padding(pad))
-        WordLetters(t, Boot.word, Modifier.overhang(pad).graphicsLayer {
-            val blur = 4.dp.toPx() * (1f - seg(t(), 1100, 1600, EaseOut))
-            renderEffect = if (blur > 0.5f) BlurEffect(blur, blur, TileMode.Decal) else null
-        }.padding(pad))
+        WordLetters(t, Boot.word, Modifier.overhang(pad).padding(pad))
     }
 }
 

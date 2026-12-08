@@ -18,16 +18,22 @@ class LibraryStore(context: Context, firebase: Boolean = false) {
     private val libraryFile = File(dir, "library.json")
     private val changesFile = File(dir, "changes.json")
     private val catalogueFile = File(dir, "catalogue.json")
+    private val catalogueRevisionFile = File(dir, "catalogue.revision")
 
     /** The cached central catalogue (Supabase view), or an empty library before the first download. */
     fun loadCatalogue(): Library = runCatching { Library.fromCatalogue(readAtomic(catalogueFile)) }.getOrNull() ?: Library.EMPTY
 
-    /** Saves a freshly downloaded catalogue (checked by parsing it first), replacing the cache in one step. */
-    fun saveCatalogue(text: String): Library {
-        val lib = Library.fromCatalogue(text)
-        writeAtomic(catalogueFile, text)
+    /** Saves a freshly built catalogue (checked by reading it first), replacing the cache in one step. */
+    fun saveCatalogue(catalogue: JSONObject, revision: Long): Library {
+        val lib = Library.fromCatalogue(catalogue)
+        writeAtomic(catalogueFile, catalogue.toString())
+        writeAtomic(catalogueRevisionFile, revision.toString())
         return lib
     }
+
+    /** The server revision the cached catalogue was built from, or null if unknown (rebuild it). */
+    fun catalogueRevision(): Long? = runCatching { readAtomic(catalogueRevisionFile).trim().toLong() }.getOrNull()
+
 
     fun loadLibrary(): Library = runCatching { Library.parse(readAtomic(libraryFile)) }.getOrNull() ?: Library.EMPTY
 

@@ -64,6 +64,19 @@ class FirebaseCatalogue(context: Context, private val firestore: FirebaseFiresto
         }
     }
 
+    /**
+     * Like [refresh], but returns null without reading the cached catalogue when [known] (the revision the
+     * library on screen was built from) is already the server's. The listener fires on every reconnect, so most
+     * calls end here.
+     */
+    suspend fun refreshIfChanged(known: Long?): CatalogueSnapshot? = withContext(Dispatchers.IO) {
+        if (known != null) {
+            val server = version()
+            if (!server.publishing && server.revision == known) return@withContext null
+        }
+        refresh()
+    }
+
     /** Reads only changed documents; no cache is replaced while publishing is in progress. */
     suspend fun refresh(): CatalogueSnapshot = withContext(Dispatchers.IO) { mutex.withLock {
         val old = load()
@@ -92,7 +105,7 @@ class FirebaseCatalogue(context: Context, private val firestore: FirebaseFiresto
     companion object {
         private val mutex = Mutex()
         /** Converts the snapshot into the existing UI's catalogue format. */
-        fun asLibraryJson(snapshot: CatalogueSnapshot): String {
+        fun asLibraryJson(snapshot: CatalogueSnapshot): JSONObject {
             val platforms = linkedMapOf<String, String>()
             val services = linkedMapOf<String, Pair<String, Boolean>>()
             val titles = JSONArray()
@@ -114,7 +127,6 @@ class FirebaseCatalogue(context: Context, private val firestore: FirebaseFiresto
             return JSONObject().put("fetched_at", Instant.now().toString()).put("titles", titles)
                 .put("platforms", JSONArray(platforms.map { (id, name) -> JSONObject().put("slug", id).put("name", name) }))
                 .put("services", JSONArray(services.map { (code, details) -> JSONObject().put("code", code).put("name", details.first).put("free", details.second) }))
-                .toString()
         }
     }
 }

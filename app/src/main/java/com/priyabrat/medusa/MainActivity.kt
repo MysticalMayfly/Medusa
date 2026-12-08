@@ -30,6 +30,7 @@ import com.google.firebase.firestore.MetadataChanges
 import com.priyabrat.medusa.ui.profiles.TvSignInDialog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
+import com.priyabrat.medusa.data.library.Library
 import com.priyabrat.medusa.data.library.LibraryStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -70,6 +71,10 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     private var catalogueUid: String? = null
     private var catalogueJob: Job? = null
     private var catalogueRefreshPending = false
+    /** The catalogue revision the listener last asked for, so repeat signals for it are ignored. */
+    private var listenedRevision: Long? = null
+    /** The library on screen, for the Settings line when a check finds nothing new. */
+    private var shownLibrary: Library? = null
     private val connectivity by lazy { getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager }
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
@@ -94,7 +99,8 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
                 .memoryCache { coil3.memory.MemoryCache.Builder().maxSizePercent(ctx, 0.12).build() }
                 .diskCache {
                     val dir = ctx.cacheDir.resolve("coil3_disk_cache")
-                    val held = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+                    // What the cache holds, as last measured; counting every file here held up the first picture.
+                    val held = ImagePrefetch.knownCacheBytes(ctx) ?: dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
                     val mb = 1024L * 1024
                     coil3.disk.DiskCache.Builder()
                         .directory(dir)
@@ -130,6 +136,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         lifecycleScope.launch { runCatching { com.priyabrat.medusa.data.library.IconStore.loadCached(applicationContext) } }
         lifecycleScope.launch {
             val lib = withContext(Dispatchers.IO) { libraryStore.loadCatalogue() }
+            if (shownLibrary == null) shownLibrary = lib
             settings = settings.copy(libraryStatus = libraryLine(lib.titles.size, lib.exportedAt))
             ImagePrefetch.start(lifecycleScope, applicationContext, lib)
         }
@@ -214,6 +221,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         catalogueListener?.remove()
         catalogueListener = null
         catalogueUid = uid
+        listenedRevision = null
         if (uid == null) return
         // Icons are published next to the catalogue (meta/icons); fetched only when their revision changed.
         lifecycleScope.launch {
@@ -222,7 +230,14 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
         }
         catalogueListener = accounts.firestore(uid).collection("meta").document("catalogue")
             .addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-                if (error == null && doc != null && !doc.metadata.isFromCache && doc.getBoolean("publishing") == false) refreshCatalogue()
+                if (error == null && doc != null && !doc.metadata.isFromCache && doc.getBoolean("publishing") == false) {
+                    // The listener also fires on reconnects and metadata flickers; only a new revision needs a check.
+                    val revision = doc.getLong("revision")
+                    if (revision == null || revision != listenedRevision) {
+                        listenedRevision = revision
+                        refreshCatalogue()
+                    }
+                }
             }
     }
 
@@ -237,12 +252,24 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
             val line = runCatching {
                 val uid = catalogueUid ?: error("Sign in to refresh the catalogue")
                 val source = FirebaseCatalogue(applicationContext, accounts.firestore(uid))
-                val text = FirebaseCatalogue.asLibraryJson(source.refresh())
-                val lib = withContext(Dispatchers.IO) { libraryStore.saveCatalogue(text) }
-                repository.replaceLibrary(lib)
-                ImagePrefetch.start(lifecycleScope, applicationContext, lib)
-                libraryLine(lib.titles.size, lib.exportedAt)
-            }.getOrElse { getString(R.string.import_failed, it.message ?: "no connection", before) }
+                val shown = shownLibrary
+                // Unchanged revision and a library on screen: nothing to rebuild (this used to freeze the TV
+                // for 1.5 to 2.3 s on every reconnect). Otherwise rebuild off the main thread.
+                val known = if (shown != null && shown.titles.isNotEmpty()) withContext(Dispatchers.IO) { libraryStore.catalogueRevision() } else null
+                val snapshot = source.refreshIfChanged(known)
+                if (snapshot == null) {
+                    libraryLine(shown!!.titles.size, shown.exportedAt)
+                } else {
+                    val lib = withContext(Dispatchers.Default) { libraryStore.saveCatalogue(FirebaseCatalogue.asLibraryJson(snapshot), snapshot.revision) }
+                    shownLibrary = lib
+                    repository.replaceLibrary(lib)
+                    ImagePrefetch.start(lifecycleScope, applicationContext, lib)
+                    libraryLine(lib.titles.size, lib.exportedAt)
+                }
+            }.getOrElse {
+                listenedRevision = null // let the next signal for the same revision try again
+                getString(R.string.import_failed, it.message ?: "no connection", before)
+            }
             settings = settings.copy(importEnabled = true, libraryStatus = line)
         }
         catalogueJob?.invokeOnCompletion {
@@ -259,6 +286,7 @@ class MainActivity : AppCompatActivity(), Updater.Listener {
     private var bootActive = false
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        ImagePrefetch.lastInputAt = android.os.SystemClock.uptimeMillis()
         if (bootActive && event.keyCode != KeyEvent.KEYCODE_BACK) return true
         return super.dispatchKeyEvent(event)
     }

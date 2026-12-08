@@ -119,8 +119,9 @@ class Library(
          * rows of the Supabase view app_titles (scripts/catalogue/schema.sql). Watched and Interested are not in it:
          * they live on the TV (changes.json). Horror year walls are built here from the horror films of each year.
          */
-        fun fromCatalogue(text: String): Library {
-            val o = JSONObject(text)
+        fun fromCatalogue(text: String): Library = fromCatalogue(JSONObject(text))
+
+        fun fromCatalogue(o: JSONObject): Library {
             val titles = o.optJSONArray("titles").objects(::catalogueTitle)
             val thisYear = java.time.LocalDate.now().year
             val lists = ArrayList<YearList>()
