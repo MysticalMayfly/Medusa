@@ -1,7 +1,7 @@
 {
-  "versionCode": 39,
-  "versionName": "1.3",
-  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3-b39.apk",
-  "sha256": "6cfa7d649f837b1652bf12894b594106d1a77ee7b5b5996dead767eddcfde11a",
-  "notes": "Uses much less graphics memory, so the TV no longer runs out and freezes while a trailer plays: the carousel loads only the next backdrop instead of all of them, its shading and the fades on rows, card details and the title page are drawn directly instead of through extra full-screen copies, and pictures held in memory are released when the TV runs low or Medusa is in the background. The watch progress section is gone from Home."
+  "versionCode": 1003040,
+  "versionName": "1.3.40",
+  "apkUrl": "https://raw.githubusercontent.com/MysticalMayfly/medusa/updates/medusa-1.3.40.apk",
+  "sha256": "70fb4282446c1d3ed737e7937b7283a878f98d93327732d6a877c1591971347d",
+  "notes": "Versions are now written like v1.3.40, with no build numbers anywhere; Settings shows \"v1.3.40\" and the update button \"Install v1.3.41\". Trailers no longer use AV1 video, which stalled the TV's graphics chip, and the one trailer player shared by the carousel, row cards and title pages starts a trailer only after you rest on a title for 2 seconds, waits a moment after the last one stopped, and replays the same trailer without reloading it, so moving quickly no longer freezes the screen."
 }
